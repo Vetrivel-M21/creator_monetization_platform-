@@ -221,3 +221,34 @@ func TestPlaybackCompatibilityMode(t *testing.T) {
 		t.Fatalf("expected auto-generated token in variant links, got %s", w.Body.String())
 	}
 }
+
+func TestApplyCORS(t *testing.T) {
+	// 1. With Origin header: must echo Origin and allow credentials
+	reqWithOrigin := httptest.NewRequest("GET", "/api/playback/vid-test/master.m3u8", nil)
+	reqWithOrigin.Header.Set("Origin", "https://entertainment.aurapictures.online")
+	w1 := httptest.NewRecorder()
+	applyCORS(w1, reqWithOrigin)
+
+	originHeader := w1.Header().Get("Access-Control-Allow-Origin")
+	credHeader := w1.Header().Get("Access-Control-Allow-Credentials")
+	if originHeader != "https://entertainment.aurapictures.online" {
+		t.Fatalf("expected origin https://entertainment.aurapictures.online, got %s", originHeader)
+	}
+	if credHeader != "true" {
+		t.Fatalf("expected credentials true, got %s", credHeader)
+	}
+
+	// 2. Without Origin header: must be wildcard without credentials
+	reqNoOrigin := httptest.NewRequest("GET", "/api/playback/vid-test/master.m3u8", nil)
+	w2 := httptest.NewRecorder()
+	applyCORS(w2, reqNoOrigin)
+
+	originHeader2 := w2.Header().Get("Access-Control-Allow-Origin")
+	credHeader2 := w2.Header().Get("Access-Control-Allow-Credentials")
+	if originHeader2 != "*" {
+		t.Fatalf("expected wildcard *, got %s", originHeader2)
+	}
+	if credHeader2 == "true" {
+		t.Fatalf("Access-Control-Allow-Credentials must not be true when origin is wildcard *")
+	}
+}

@@ -129,11 +129,8 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
         // FIX: start ABR from the first request — no forced startLevel:0 so the
         // player picks the rung that fits the current bandwidth immediately.
         startLevel: -1,
-        xhrSetup: (xhr, url) => {
-          if (typeof window !== 'undefined' && window.location.protocol === 'https:' && url.startsWith('http://')) {
-            const secureUrl = url.replace('http://', 'https://');
-            xhr.open('GET', secureUrl, true);
-          }
+        xhrSetup: (_xhr, _url) => {
+          // Do not re-call xhr.open() here; Hls.js has already initialized the request
         },
       });
       hlsRef.current = hls;
@@ -192,6 +189,8 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
           hlsRef.current = null;
         }
         setIsHls(false);
+        setActiveHeight(null);
+        setQualityLevels([]);
 
         let directMp4 = src;
         if (src.includes('.m3u8')) {

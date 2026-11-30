@@ -144,6 +144,24 @@ func GetPublicAPIBaseURL(r *http.Request) string {
 // Playback Ticket Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 
+// applyCORS sets appropriate CORS headers matching the request origin if present,
+// preventing illegal combinations of Access-Control-Allow-Credentials: true with wildcard *.
+func applyCORS(w http.ResponseWriter, r *http.Request) {
+	origin := ""
+	if r != nil {
+		origin = r.Header.Get("Origin")
+	}
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	} else {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, Origin, Accept")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH")
+	w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+}
+
 // GetPlaybackTicket handles GET /api/videos/{id}/playback (Protected by Auth)
 func GetPlaybackTicket(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
@@ -170,7 +188,7 @@ func GetPlaybackTicket(w http.ResponseWriter, r *http.Request) {
 	hlsURL := fmt.Sprintf("%s/api/playback/%s/master.m3u8?token=%s", baseURL, videoID, token)
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	applyCORS(w, r)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"video_id":         videoID,
 		"hls_url":          hlsURL,
@@ -201,7 +219,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !hasValidToken {
 		if IsPlaybackTokenRequired() {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":    "invalid or expired playback token",
@@ -223,9 +241,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 		rewritten := rewriteMasterManifest(data, videoID, token, baseURL)
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+		applyCORS(w, r)
 		_, _ = w.Write(rewritten)
 		return
 	}
@@ -243,9 +259,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 %s/api/playback/%s/master.mp4%s
 `, baseURL, videoID, tokenParam)
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+		applyCORS(w, r)
 		_, _ = w.Write([]byte(fallback))
 		return
 	}
@@ -259,7 +273,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 	if dbErr == nil {
 		if transcodeStatus == "processing" || transcodeStatus == "pending" {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusConflict) // 409 Conflict
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":            "video stream not ready (transcoding in progress)",
@@ -271,7 +285,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 		}
 		if transcodeStatus == "failed" {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusUnprocessableEntity) // 422
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":            "video transcoding failed",
@@ -284,7 +298,7 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	applyCORS(w, r)
 	w.WriteHeader(http.StatusNotFound)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"error":    "video stream not ready or not found",
@@ -320,7 +334,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 	if !hasValidToken {
 		if IsPlaybackTokenRequired() {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":    "invalid or expired playback token",
@@ -337,14 +351,13 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 		masterPath := filepath.Join("data", "masters", videoID+".mp4")
 		if _, err := os.Stat(masterPath); err != nil {
 			w.Header().Set("Content-Type", "application/json")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"master file not found"}`))
 			return
 		}
 		w.Header().Set("Content-Type", "video/mp4")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+		applyCORS(w, r)
 		http.ServeFile(w, r, masterPath)
 		return
 	}
@@ -375,9 +388,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range")
-		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+		applyCORS(w, r)
 		_, _ = w.Write(rewritten)
 		return
 	}
@@ -397,9 +408,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
 
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range")
-	w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
+	applyCORS(w, r)
 
 	http.ServeFile(w, r, targetPath)
 }
