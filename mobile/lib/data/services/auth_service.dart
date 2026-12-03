@@ -78,7 +78,8 @@ class AuthService extends ChangeNotifier {
     try {
       final kycData = await _apiService.fetchKyc(_token!);
       if (kycData != null) {
-        final verified = kycData['is_verified'] == true || kycData['is_verified'] == 1;
+        final kycObj = kycData['kyc'] is Map ? kycData['kyc'] as Map : kycData;
+        final verified = kycObj['is_verified'] == true || kycObj['is_verified'] == 1;
         if (_currentUser!.isKycVerified != verified) {
           _currentUser = _currentUser!.copyWith(isKycVerified: verified);
           await _persistSession();

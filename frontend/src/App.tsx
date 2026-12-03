@@ -107,11 +107,12 @@ export function App() {
     }
   };
 
-  const loadWalletAndQuotas = async () => {
-    if (!user) return;
+  const loadWalletAndQuotas = async (targetUserId?: string) => {
+    const uid = targetUserId || user?.id;
+    if (!uid) return;
     try {
       const [walletData, quotaData] = await Promise.all([
-        walletService.getWallet(),
+        walletService.getWallet(uid),
         walletService.getQuotas(),
       ]);
       setWallet(walletData);
@@ -165,7 +166,7 @@ export function App() {
     setUser(authedUser);
     setIsAuthOpen(false);
     showToast(`Welcome ${authedUser.channelName || authedUser.name}!`);
-    loadWalletAndQuotas();
+    loadWalletAndQuotas(authedUser.id);
 
     // Enable push notifications
     enableWebPush(
@@ -486,7 +487,7 @@ export function App() {
 
       <WithdrawModal
         isOpen={isWithdrawOpen}
-        availableBalance={(wallet?.availableBalance || 0) + (wallet?.welcomeCredit || 250)}
+        availableBalance={wallet?.availableBalance ?? 0}
         onClose={() => setIsWithdrawOpen(false)}
         onSuccess={() => {
           showToast('Payout transfer initiated!');

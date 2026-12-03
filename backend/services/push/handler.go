@@ -24,7 +24,7 @@ func NewHandler(svc *Service, repo Repository) *Handler {
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Route("/push", func(r chi.Router) {
 		// Device token registration (Authenticated or Guest Device)
-		r.Post("/devices", h.RegisterDevice)
+		r.With(middleware.OptionalAuth).Post("/devices", h.RegisterDevice)
 		r.Delete("/devices", h.UnregisterDevice)
 
 		// Channel alerts subscriptions (Protected)
