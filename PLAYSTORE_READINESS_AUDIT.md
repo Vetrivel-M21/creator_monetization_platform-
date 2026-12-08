@@ -89,7 +89,10 @@ Deploy the updated `backend/` and `frontend/` to `entertainment.aurapictures.onl
 ### Step 6: Play Console Form Checklist
 - **Privacy Policy URL:** `https://entertainment.aurapictures.online/privacy-policy`
 - **Data Safety -> Delete Account URL:** `https://entertainment.aurapictures.online/delete-account`
-- **App Access (Test Credentials):** Create a dedicated non-admin creator test account (email + password) and enter its credentials in Play Console -> *App Content -> App Access* so Google reviewers can test Sign-In, Uploads, Comments, Report/Block, and Account Deletion (use a disposable test account or keep one ready).
+- **App Access (Test Credentials):** A dedicated non-admin creator test account is seeded automatically in `backend/database/database.go` (`seedInitialData`):
+  - **Email:** `reviewer@aurapictures.online` (overridable via `PLAYSTORE_TEST_EMAIL`)
+  - **Password:** `AuraReview@2026` (overridable via `PLAYSTORE_TEST_PASSWORD`)
+  - Enter these credentials in Play Console -> *App Content -> App Access* so Google reviewers can test Sign-In, Uploads, Comments, Report/Block, and Account Deletion.
 - **Data Safety Collected Data:** Name, Email address, Phone number (optional), User IDs, Photos & Videos (creator uploads), Financial/KYC info (bank/PAN/Aadhaar for creator payouts only), App interactions, Device/FCM token. All encrypted in transit (HTTPS); users can request deletion in-app and via web URL.
 - **Ads Declaration:** No (app does not contain third-party ad SDKs).
 - **Financial Features:** Creator royalty payouts (not consumer loans/crypto/IAP digital goods purchases).

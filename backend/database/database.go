@@ -597,6 +597,24 @@ func seedInitialData(driver string) {
 	_, _ = DB.Exec("DELETE FROM wallet_transactions WHERE id = 'tx-w1' OR user_id = 'usr-01'")
 	_, _ = DB.Exec("DELETE FROM videos WHERE id IN ('vid-1', 'vid-2', 'vid-3', 'vid-4') OR user_id = 'usr-01'")
 
+	// Seed dedicated non-admin Play Store Reviewer test account (idempotent)
+	reviewerEmail := getEnv("PLAYSTORE_TEST_EMAIL", "reviewer@aurapictures.online")
+	reviewerPass := getEnv("PLAYSTORE_TEST_PASSWORD", "AuraReview@2026")
+	var reviewerCount int
+	_ = DB.QueryRow("SELECT COUNT(*) FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))", reviewerEmail).Scan(&reviewerCount)
+	if reviewerCount == 0 {
+		revHashBytes, _ := bcrypt.GenerateFromPassword([]byte(reviewerPass), bcrypt.DefaultCost)
+		_, revErr := DB.Exec(`
+			INSERT INTO users (id, email, mobile, age, password_hash, name, channel_name, channel_logo, channel_description, role, tier, is_active, account_status, wallet_amount, silver_reward_paid, gold_reward_paid, diamond_reward_paid, created_at, updated_at)
+			VALUES ('usr-playstore-reviewer', ?, NULL, 28, ?, 'Play Store Reviewer', 'Aura Review Channel', 'https://api.dicebear.com/7.x/bottts/svg?seed=reviewer', 'Dedicated Play Store app review creator account.', 'user', 'silver', 1, 'active', 250.0, 0, 0, 0, ?, ?)
+		`, strings.ToLower(strings.TrimSpace(reviewerEmail)), string(revHashBytes), now, now)
+		if revErr != nil {
+			log.Printf("[Database] Note: Could not seed Play Store reviewer account: %v", revErr)
+		} else {
+			log.Printf("[Database] ✓ Play Store reviewer test account ready: %s", reviewerEmail)
+		}
+	}
+
 	// Seed default platform settings
 	defaultSettings := map[string]string{
 		"payout_mode":        "fixed_per_video",

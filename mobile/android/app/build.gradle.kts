@@ -18,7 +18,7 @@ if (hasReleaseKeystore) {
 
 android {
     namespace = "com.armss.creator_monetization_app"
-    compileSdk = maxOf(flutter.compileSdkVersion, 35)
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

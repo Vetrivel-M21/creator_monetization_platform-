@@ -10,6 +10,7 @@
 # Keep Google Sign-In & Play Services classes
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.android.gms.**
+-dontwarn com.google.android.play.core.**
 
 # Keep Firebase Messaging & local notifications classes
 -keep class com.google.firebase.** { *; }
