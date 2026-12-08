@@ -18,6 +18,7 @@ class VideoModel {
   final String videoUrl;
   final String hlsUrl;
   final String thumbnailUrl;
+  final String creatorId;
   final String creatorName;
   final String creatorHandle;
   final String creatorAvatar;
@@ -45,6 +46,7 @@ class VideoModel {
     required this.videoUrl,
     required this.hlsUrl,
     required this.thumbnailUrl,
+    this.creatorId = '',
     required this.creatorName,
     required this.creatorHandle,
     required this.creatorAvatar,
@@ -112,6 +114,7 @@ class VideoModel {
       videoUrl: videoUrl,
       hlsUrl: hlsUrl,
       thumbnailUrl: thumbnailUrl,
+      creatorId: creatorId,
       creatorName: creatorName,
       creatorHandle: creatorHandle,
       creatorAvatar: creatorAvatar,
@@ -140,6 +143,7 @@ class VideoModel {
       'video_url': videoUrl,
       'hls_url': hlsUrl,
       'thumbnail_url': thumbnailUrl,
+      'user_id': creatorId,
       'creator_name': creatorName,
       'creator_tier': creatorTier,
       'views_count': viewsCount,
@@ -198,6 +202,7 @@ class VideoModel {
       videoUrl: resolvedVideoUrl,
       hlsUrl: resolvedHlsUrl,
       thumbnailUrl: resolvedThumbUrl,
+      creatorId: json['user_id']?.toString() ?? '',
       creatorName: cName,
       creatorHandle: cName.toLowerCase().replaceAll(' ', '_'),
       creatorAvatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=${json['id'] ?? cName}',

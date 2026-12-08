@@ -755,6 +755,113 @@ class ApiService {
     } catch (_) {}
   }
 
+  /// Permanently deletes the signed-in user's account and personal data (Play Store requirement)
+  Future<Map<String, dynamic>> deleteOwnAccount(String token) async {
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/user/account'),
+            headers: _headers(token),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200) {
+        return {
+          'success': true,
+          'message': data['message'] ?? 'Account permanently deleted.',
+        };
+      }
+      return {
+        'success': false,
+        'error': data['error'] ?? 'Failed to delete account (Status ${res.statusCode}).',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Network error: $e'};
+    }
+  }
+
+  /// Submits a UGC content report (video, comment, or user) for moderation review
+  Future<Map<String, dynamic>> submitContentReport({
+    required String token,
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String details = '',
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/reports'),
+            headers: _headers(token),
+            body: jsonEncode({
+              'target_type': targetType,
+              'target_id': targetId,
+              'reason': reason,
+              'details': details,
+            }),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        return {
+          'success': true,
+          'message': data['message'] ?? 'Report submitted. Thank you for helping keep Aura safe.',
+        };
+      }
+      return {
+        'success': false,
+        'error': data['error'] ?? 'Could not submit report.',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Network error: $e'};
+    }
+  }
+
+  Future<bool> blockUser({required String token, required String targetUserId}) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/users/$targetUserId/block'),
+            headers: _headers(token),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> unblockUser({required String token, required String targetUserId}) async {
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/users/$targetUserId/block'),
+            headers: _headers(token),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<String>> fetchBlockedUsers(String token) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/user/blocked'), headers: _headers(token))
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      if (res.statusCode == 200) {
+        final List data = jsonDecode(res.body);
+        return data.map((e) => e.toString()).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
   /// Minimal offline demo videos only used if an explicit demo is triggered
   static List<VideoModel> getOfflineDemoVideos() {
     return const [];

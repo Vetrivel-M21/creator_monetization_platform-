@@ -8,12 +8,14 @@ import 'data/services/auth_service.dart';
 import 'data/services/library_service.dart';
 import 'data/services/notification_store.dart';
 import 'presentation/screens/main_shell.dart';
+import 'presentation/screens/onboarding/initial_permissions_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AuthService.instance.init();
   await LibraryService.instance.init();
   await NotificationStore.instance.init();
+  final permissionsCompleted = await InitialPermissionsScreen.isCompleted();
 
   // Initialize Firebase Core & Background Messaging
   try {
@@ -34,11 +36,16 @@ void main() async {
     ),
   );
 
-  runApp(const CreatorMonetizationApp());
+  runApp(CreatorMonetizationApp(showInitialPermissions: !permissionsCompleted));
 }
 
 class CreatorMonetizationApp extends StatelessWidget {
-  const CreatorMonetizationApp({super.key});
+  final bool showInitialPermissions;
+
+  const CreatorMonetizationApp({
+    super.key,
+    this.showInitialPermissions = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +53,9 @@ class CreatorMonetizationApp extends StatelessWidget {
       title: 'Aura Entertainment',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const MainShellScreen(),
+      home: showInitialPermissions
+          ? const InitialPermissionsScreen()
+          : const MainShellScreen(),
     );
   }
 }

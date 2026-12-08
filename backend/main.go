@@ -114,11 +114,18 @@ func main() {
 		r.Post("/auth/send-otp", handlers.SendEmailOTP)
 		r.Post("/auth/verify-otp", handlers.VerifyEmailOTP)
 		r.Post("/auth/google", handlers.GoogleLogin)
+		r.Post("/public/delete-account", handlers.PublicDeleteAccount)
 
-		// User Profile & Creator Branding (Protected)
+		// User Profile, Account Deletion & Creator Branding (Protected)
 		r.With(middleware.RequireAuth).Get("/user/profile", handlers.GetProfile)
 		r.With(middleware.RequireAuth).Put("/user/profile", handlers.UpdateProfile)
 		r.With(middleware.RequireAuth).Post("/user/channel-logo", handlers.UploadChannelLogo)
+		r.With(middleware.RequireAuth).Delete("/user/account", handlers.DeleteOwnAccount)
+		r.With(middleware.RequireAuth).Post("/user/delete-account", handlers.DeleteOwnAccount)
+		r.With(middleware.RequireAuth).Get("/user/blocked", handlers.ListBlockedUsers)
+		r.With(middleware.RequireAuth).Post("/users/{id}/block", handlers.BlockUser)
+		r.With(middleware.RequireAuth).Delete("/users/{id}/block", handlers.UnblockUser)
+		r.With(middleware.RequireAuth).Post("/reports", handlers.SubmitContentReport)
 
 		// Public Videos & Feed
 		r.Get("/videos", handlers.ListVideos)
@@ -188,6 +195,8 @@ func main() {
 			r.Put("/payouts/{id}/settle", handlers.AdminSettlePayout)
 			r.Get("/settings", handlers.GetPlatformSettings)
 			r.Put("/settings", handlers.UpdatePlatformSettings)
+			r.Get("/reports", handlers.AdminListReports)
+			r.Put("/reports/{id}", handlers.AdminResolveReport)
 		})
 	})
 

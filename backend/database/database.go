@@ -258,6 +258,28 @@ func createTables(driver string) error {
 			PRIMARY KEY (channel_id, user_id),
 			KEY idx_push_sub_user (user_id)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+		CREATE TABLE IF NOT EXISTS content_reports (
+			id VARCHAR(64) PRIMARY KEY,
+			reporter_user_id VARCHAR(64) NOT NULL,
+			target_type VARCHAR(32) NOT NULL,
+			target_id VARCHAR(64) NOT NULL,
+			reason VARCHAR(100) NOT NULL,
+			details TEXT,
+			status VARCHAR(32) NOT NULL DEFAULT 'pending',
+			reviewed_by VARCHAR(64),
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			KEY idx_reports_status (status),
+			KEY idx_reports_target (target_type, target_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+		CREATE TABLE IF NOT EXISTS blocked_users (
+			user_id VARCHAR(64) NOT NULL,
+			blocked_user_id VARCHAR(64) NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (user_id, blocked_user_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 		`
 	} else {
 		schema = `
@@ -402,6 +424,26 @@ func createTables(driver string) error {
 			muted INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY (channel_id, user_id)
+		);
+
+		CREATE TABLE IF NOT EXISTS content_reports (
+			id TEXT PRIMARY KEY,
+			reporter_user_id TEXT NOT NULL,
+			target_type TEXT NOT NULL,
+			target_id TEXT NOT NULL,
+			reason TEXT NOT NULL,
+			details TEXT,
+			status TEXT NOT NULL DEFAULT 'pending',
+			reviewed_by TEXT,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+
+		CREATE TABLE IF NOT EXISTS blocked_users (
+			user_id TEXT NOT NULL,
+			blocked_user_id TEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (user_id, blocked_user_id)
 		);
 		`
 	}

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 
 class LegalScreen extends StatefulWidget {
@@ -146,9 +148,18 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         const SizedBox(height: 14),
 
         _buildSectionCard(
-          title: '5. Community Standards',
+          title: '5. Community Standards & UGC Moderation',
           body:
-              'Any abusive behavior, hate speech, copyrighted music piracy, or spam comments are prohibited and will result in moderation action.',
+              'Abusive behavior, hate speech, harassment, sexually explicit content, copyrighted piracy, or spam are strictly prohibited. Users can report objectionable videos or comments and block creators directly in-app. Our moderation team reviews reports within 24 hours.',
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => launchUrl(
+            Uri.parse(ApiConstants.termsUrl),
+            mode: LaunchMode.externalApplication,
+          ),
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: const Text('View Terms of Service Online'),
         ),
         const SizedBox(height: 24),
       ],
@@ -186,28 +197,49 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         _buildSectionCard(
           title: '1. Information We Collect',
           body:
-              '• Profile Data: Full name, email address, channel name, bio, and profile avatar.\n• Google Authentication: Name, verified email address, and OAuth tokens.\n• KYC Identity Data: Aadhaar number, PAN card number, bank account details, and IFSC code for statutory tax and payout verification.\n• Watch Analytics: Video view count, watch minutes, likes, and comment activity.',
+              '• Profile Data: Full name, email address, mobile number, age, channel name, bio, and profile avatar.\n• Google Authentication: Verified email address, display name, and OAuth token.\n• KYC Identity Data: Aadhaar number, PAN card number, bank account details, and IFSC code solely for creator payout verification.\n• Device & Push Tokens: Firebase Cloud Messaging (FCM) token to deliver upload, KYC, and payout alerts.\n• Permissions: Optional Notification permission and Photos/Videos media access for creator uploads.',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
           title: '2. How Information is Used',
           body:
-              '• Operating streaming services and CMAF adaptive bitrate delivery.\n• Calculating creator monetization royalties and processing payouts.\n• Enforcing anti-bot fraud protection and human-only creator compliance.',
+              '• Operating streaming services and CMAF adaptive bitrate delivery.\n• Calculating creator monetization royalties and processing bank payouts.\n• Enforcing community safety, UGC moderation, and anti-bot fraud protection.',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
           title: '3. Data Security & Encryption',
           body:
-              'All data in transit is encrypted using TLS/HTTPS. Passwords are salted and hashed using bcrypt. Sensitive KYC documents are strictly restricted to staff compliance officers.',
+              'All data in transit is encrypted using TLS/HTTPS. Passwords are salted and hashed using bcrypt. We do not sell your personal data or run third-party behavioral ad trackers.',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
-          title: '4. Data Retention & Deletion Rights',
+          title: '4. Data Retention & Account Deletion Rights',
           body:
-              'Users have the right to inspect, correct, or request deletion of their account records by contacting Aura Support Desk or emailing legal@aura.com.',
+              'You can permanently delete your account and associated personal data anytime inside the app (Profile → Delete Account & Data), via our Web Account Deletion Portal (${ApiConstants.accountDeletionUrl}), or by emailing ${ApiConstants.legalEmail}.',
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => launchUrl(
+            Uri.parse(ApiConstants.privacyPolicyUrl),
+            mode: LaunchMode.externalApplication,
+          ),
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: const Text('Open Public Privacy Policy URL'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => launchUrl(
+            Uri.parse(ApiConstants.accountDeletionUrl),
+            mode: LaunchMode.externalApplication,
+          ),
+          icon: const Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.rose),
+          label: const Text(
+            'Open Account Deletion Portal',
+            style: TextStyle(color: AppColors.rose),
+          ),
         ),
         const SizedBox(height: 24),
       ],

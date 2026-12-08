@@ -96,15 +96,15 @@ class UploadActionSheet extends StatelessWidget {
               const SizedBox(height: 12),
               _buildOption(
                 icon: Icons.sensors_outlined,
-                title: 'Go Live',
-                subtitle: 'Broadcast real-time stream to your channel subscribers',
+                title: 'Go Live (Coming Soon)',
+                subtitle: 'Live broadcasting is scheduled for an upcoming release',
                 color: AppColors.amber,
                 onTap: () {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Live streaming studio check passed. Ready to broadcast.'),
-                      backgroundColor: AppColors.emerald,
+                      content: Text('Live streaming will be available in an upcoming update.'),
+                      backgroundColor: AppColors.darkPill,
                     ),
                   );
                 },

@@ -4,6 +4,7 @@ import '../../data/models/video_model.dart';
 import '../../data/services/api_service.dart';
 import '../../data/services/auth_service.dart';
 import 'auth_required_dialog.dart';
+import 'report_block_sheet.dart';
 
 class CommentsSheet extends StatefulWidget {
   final String videoId;
@@ -256,6 +257,26 @@ class _CommentsSheetState extends State<CommentsSheet> {
                                         Text(
                                           c.likes > 0 ? '${c.likes}' : 'Like',
                                           style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                        ),
+                                        const SizedBox(width: 16),
+                                        InkWell(
+                                          onTap: () {
+                                            ReportBlockSheet.showForComment(
+                                              context,
+                                              commentId: c.id,
+                                              commentAuthor: c.author,
+                                            );
+                                          },
+                                          child: const Row(
+                                            children: [
+                                              Icon(Icons.flag_outlined, size: 13, color: AppColors.textSecondary),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'Report',
+                                                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     ),

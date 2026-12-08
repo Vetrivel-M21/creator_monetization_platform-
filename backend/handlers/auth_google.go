@@ -61,8 +61,8 @@ func GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	httpClient := &http.Client{Timeout: 10 * time.Second}
 
 	if req.Credential != "" {
-		if strings.HasPrefix(req.Credential, "mock-") || strings.HasPrefix(req.Credential, "demo-") {
-			// Development & Mobile Client Fast-Sign-In verification
+		if (strings.HasPrefix(req.Credential, "mock-") || strings.HasPrefix(req.Credential, "demo-")) && os.Getenv("ALLOW_MOCK_AUTH") == "true" {
+			// Development-only mock sign-in (disabled in production unless ALLOW_MOCK_AUTH=true)
 			verifiedEmail = "creator1@armss.com"
 			verifiedName = "ARMSS Verified Creator"
 			verifiedPicture = "https://api.dicebear.com/7.x/bottts/svg?seed=creator1"

@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/api_service.dart';
@@ -10,6 +12,7 @@ import '../studio/studio_screen.dart';
 import '../earnings/earnings_screen.dart';
 import '../support/support_screen.dart';
 import '../legal/legal_screen.dart';
+import '../onboarding/initial_permissions_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -59,6 +62,119 @@ class ProfileScreen extends StatelessWidget {
             child: const Text('Sign Out'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openExternalUrl(BuildContext context, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open $url')),
+        );
+      }
+    }
+  }
+
+  void _confirmDeleteAccount(BuildContext context) {
+    final confirmCtrl = TextEditingController();
+    bool isDeleting = false;
+    String? errText;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: AppColors.surfaceBorder, width: 1),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: AppColors.rose),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Delete Account & Data',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This permanently deletes your profile, channel, uploaded videos, comments, KYC details, wallet records, and push tokens. This action cannot be undone.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: confirmCtrl,
+                enabled: !isDeleting,
+                decoration: InputDecoration(
+                  labelText: 'Type DELETE to confirm',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+              ),
+              if (errText != null) ...[
+                const SizedBox(height: 8),
+                Text(errText!, style: const TextStyle(color: AppColors.rose, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isDeleting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: isDeleting
+                  ? null
+                  : () async {
+                      if (confirmCtrl.text.trim().toUpperCase() != 'DELETE') {
+                        setDialogState(() => errText = 'Please type DELETE to confirm.');
+                        return;
+                      }
+                      setDialogState(() {
+                        isDeleting = true;
+                        errText = null;
+                      });
+                      final res = await AuthService.instance.deleteAccount();
+                      if (res['success'] == true) {
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          Navigator.of(context).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Your account and personal data have been permanently deleted.'),
+                              backgroundColor: AppColors.darkPill,
+                            ),
+                          );
+                        }
+                      } else {
+                        setDialogState(() {
+                          isDeleting = false;
+                          errText = res['error']?.toString() ?? 'Could not delete account.';
+                        });
+                      }
+                    },
+              style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
+              child: isDeleting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Text('Delete Forever'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -723,9 +839,22 @@ class ProfileScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       _buildListTile(
+                        icon: Icons.security_rounded,
+                        title: 'App Permissions',
+                        subtitle: 'Manage notifications & media access',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const InitialPermissionsScreen(isModalMode: true),
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _buildListTile(
                         icon: Icons.description_outlined,
                         title: 'Terms of Service',
-                        subtitle: 'Platform monetization guidelines',
+                        subtitle: 'Platform monetization & UGC guidelines',
                         onTap: () => LegalScreen.show(context, initialTabIndex: 0),
                       ),
                       const Divider(height: 1, indent: 56),
@@ -734,6 +863,20 @@ class ProfileScreen extends StatelessWidget {
                         title: 'Privacy Policy',
                         subtitle: 'Data usage & creator rights',
                         onTap: () => LegalScreen.show(context, initialTabIndex: 1),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _buildListTile(
+                        icon: Icons.open_in_new_rounded,
+                        title: 'Online Privacy & Account Deletion Portal',
+                        subtitle: 'Open public Play Store compliance URLs',
+                        onTap: () => _openExternalUrl(context, ApiConstants.privacyPolicyUrl),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _buildListTile(
+                        icon: Icons.delete_forever_outlined,
+                        title: 'Delete Account & Data',
+                        subtitle: 'Permanently erase account & associated records',
+                        onTap: () => _confirmDeleteAccount(context),
                       ),
                     ],
                   ),

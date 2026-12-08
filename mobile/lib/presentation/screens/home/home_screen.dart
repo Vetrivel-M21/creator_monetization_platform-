@@ -52,9 +52,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final list = await _api.fetchLandscapeVideos(
       category: _selectedCategory.slug == 'all' ? 'All' : _selectedCategory.slug,
     );
+    final filtered = list
+        .where((v) =>
+            !AuthService.instance.isCreatorBlocked(v.creatorId) &&
+            !AuthService.instance.isCreatorBlocked(v.creatorName))
+        .toList();
     if (mounted) {
       setState(() {
-        _videos = list;
+        _videos = filtered;
         _isLoading = false;
       });
     }

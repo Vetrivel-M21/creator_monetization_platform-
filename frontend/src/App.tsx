@@ -16,6 +16,7 @@ import { KYCModal } from './components/modals/KYCModal';
 import { WithdrawModal } from './components/modals/WithdrawModal';
 import { SupportChatModal } from './components/modals/SupportChatModal';
 import { LegalModal } from './components/modals/LegalModal';
+import { PublicComplianceView, type ComplianceRoute } from './views/PublicComplianceView';
 import { AuthRequiredModal, type AuthGateAction } from './components/modals/AuthRequiredModal';
 import { videoService } from './services/videoService';
 import { walletService } from './services/walletService';
@@ -33,7 +34,27 @@ import type {
 } from './types';
 import './App.css';
 
+function resolveComplianceRoute(pathname: string): ComplianceRoute | null {
+  const clean = pathname.toLowerCase().replace(/\/+$/, '');
+  if (clean === '/privacy-policy' || clean === '/privacy') return 'privacy';
+  if (clean === '/terms' || clean === '/terms-of-service') return 'terms';
+  if (clean === '/delete-account' || clean === '/account-deletion') return 'delete-account';
+  return null;
+}
+
 export function App() {
+  const [complianceRoute, setComplianceRoute] = useState<ComplianceRoute | null>(() =>
+    resolveComplianceRoute(window.location.pathname)
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setComplianceRoute(resolveComplianceRoute(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   // Navigation & View States
   const [activeTab, setActiveTabState] = useState<MainNavTab>(() => {
     const saved = sessionStorage.getItem('aura_active_tab') as MainNavTab | null;
@@ -317,6 +338,24 @@ export function App() {
 
   const savedVideos = videos.filter((v) => bookmarkedVideosMap[v.id]);
   const likedVideosList = videos.filter((v) => likedVideosMap[v.id]);
+
+  if (complianceRoute) {
+    return (
+      <PublicComplianceView
+        initialRoute={complianceRoute}
+        onBackToApp={() => {
+          window.history.pushState({}, '', '/');
+          setComplianceRoute(null);
+        }}
+        onAccountDeleted={() => {
+          authService.logout();
+          setUser(null);
+          setWallet(null);
+          setQuota(null);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="ott-shell">

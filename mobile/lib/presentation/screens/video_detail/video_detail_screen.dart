@@ -10,6 +10,7 @@ import '../../../data/services/auth_service.dart';
 import '../../../data/services/library_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
+import '../../widgets/report_block_sheet.dart';
 
 class VideoQualityOption {
   final String label;
@@ -1088,6 +1089,22 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                   content: Text('Video link copied to clipboard!'),
                   backgroundColor: AppColors.primary,
                 ),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.flag_outlined, size: 20),
+            tooltip: 'Report Video or Block Creator',
+            onPressed: () {
+              ReportBlockSheet.showForVideo(
+                context,
+                videoId: _currentVideo.id,
+                videoTitle: _currentVideo.title,
+                creatorId: _currentVideo.creatorId,
+                creatorName: _currentVideo.creatorName,
+                onCreatorBlocked: () {
+                  if (mounted) Navigator.of(context).pop();
+                },
               );
             },
           ),

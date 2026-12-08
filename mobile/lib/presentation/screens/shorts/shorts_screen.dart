@@ -9,6 +9,7 @@ import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
+import '../../widgets/report_block_sheet.dart';
 
 class ShortsScreen extends StatefulWidget {
   final bool isActive;
@@ -108,9 +109,14 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
   Future<void> _loadShorts() async {
     setState(() => _isLoading = true);
     final shorts = await _api.fetchShorts();
+    final filtered = shorts
+        .where((v) =>
+            !AuthService.instance.isCreatorBlocked(v.creatorId) &&
+            !AuthService.instance.isCreatorBlocked(v.creatorName))
+        .toList();
     if (mounted) {
       setState(() {
-        _shorts = shorts.isNotEmpty ? shorts : _api.getHomeShortsFallback();
+        _shorts = filtered.isNotEmpty ? filtered : _api.getHomeShortsFallback();
         _isLoading = false;
       });
       if (_shorts.isNotEmpty) {
@@ -795,7 +801,24 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                           );
                         },
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 16),
+
+                      // Report / Block UGC Safety Action
+                      _buildFloatingAction(
+                        icon: Icons.flag_outlined,
+                        label: 'Report',
+                        onTap: () {
+                          ReportBlockSheet.showForVideo(
+                            context,
+                            videoId: video.id,
+                            videoTitle: video.title,
+                            creatorId: video.creatorId,
+                            creatorName: video.creatorName,
+                            onCreatorBlocked: _loadShorts,
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 18),
 
                       // Spinning Vinyl Music Disc
                       AnimatedBuilder(

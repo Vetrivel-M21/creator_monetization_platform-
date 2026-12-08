@@ -159,13 +159,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         {/* Legal Links */}
-        <div className="pt-1 px-1 flex items-center justify-center gap-2 text-[10px] text-[#94A3B8]">
+        <div className="pt-1 px-1 flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-[#94A3B8]">
           <button
             type="button"
             onClick={onOpenTerms}
             className="hover:text-[#2563EB] transition-colors cursor-pointer"
           >
-            Terms of Service
+            Terms
           </button>
           <span>•</span>
           <button
@@ -173,8 +173,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onOpenPrivacy}
             className="hover:text-[#2563EB] transition-colors cursor-pointer"
           >
-            Privacy Policy
+            Privacy
           </button>
+          <span>•</span>
+          <a
+            href="/delete-account"
+            className="hover:text-red-600 transition-colors"
+          >
+            Delete Account
+          </a>
         </div>
       </div>
     </aside>

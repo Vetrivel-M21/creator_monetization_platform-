@@ -56,6 +56,16 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Flutter & Mobile App
+# *.apk
+# *.aab
+# *.jks
+# *.keystore
+# mobile/android/key.properties
+# *.apk
+# *.aab
+# *.jks
+# *.keystore
+# mobile/android/key.properties
 mobile/.dart_tool/
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies

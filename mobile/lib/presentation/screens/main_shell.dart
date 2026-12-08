@@ -26,6 +26,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void initState() {
     super.initState();
     _initPush();
+    AuthService.instance.syncBlockedCreators();
   }
 
   @override

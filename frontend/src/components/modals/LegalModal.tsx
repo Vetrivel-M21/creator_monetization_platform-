@@ -175,9 +175,15 @@ export const LegalModal: React.FC<LegalModalProps> = ({
               </section>
 
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-[#0F172A]">5. Your Rights & Data Deletion</h3>
+                <h3 className="text-sm font-bold text-[#0F172A]">5. Your Rights &amp; Data Deletion</h3>
                 <p>
-                  You have the right to inspect, update, or request the deletion of your account and associated personal data by contacting our Support Desk or emailing support@aura.com.
+                  You have the right to inspect, update, or permanently delete your account and associated personal data in-app, via our{' '}
+                  <a href="/delete-account" className="text-[#2563EB] underline font-semibold">
+                    Account Deletion Portal
+                  </a>, or by emailing{' '}
+                  <a href="mailto:support@aurapictures.online" className="text-[#2563EB] underline">
+                    support@aurapictures.online
+                  </a>.
                 </p>
               </section>
             </div>
@@ -185,9 +191,13 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-[#DCE7F6] bg-[#F8FAFC] flex items-center justify-between">
+        <div className="px-6 py-4 border-t border-[#DCE7F6] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#64748B]">
-            Questions? Contact <a href="mailto:legal@aura.com" className="text-[#2563EB] underline">legal@aura.com</a>
+            Questions? Contact <a href="mailto:legal@aurapictures.online" className="text-[#2563EB] underline">legal@aurapictures.online</a>
+            {' • '}
+            <a href="/privacy-policy" className="text-[#2563EB] underline">Public Privacy URL</a>
+            {' • '}
+            <a href="/delete-account" className="text-red-600 underline">Delete Account</a>
           </span>
           <button
             onClick={onClose}

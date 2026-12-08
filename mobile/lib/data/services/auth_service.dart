@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/constants/api_constants.dart';
 import '../models/user_model.dart';
 import 'api_service.dart';
 
@@ -14,21 +15,30 @@ class AuthService extends ChangeNotifier {
 
   static const String _prefTokenKey = 'aura_auth_token';
   static const String _prefUserKey = 'aura_auth_user';
+  static const String _prefBlockedKey = 'aura_blocked_creators';
 
   final ApiService _apiService = ApiService();
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: ['email', 'profile'],
+    serverClientId: ApiConstants.googleWebClientId,
   );
 
   UserModel? _currentUser;
   String? _token;
   bool _isInitialized = false;
+  final Set<String> _blockedCreatorIds = {};
 
   UserModel? get currentUser => _currentUser;
   String? get token => _token;
   bool get isLoggedIn => _token != null && _token!.isNotEmpty && _currentUser != null;
   bool get isGuest => !isLoggedIn;
   bool get isInitialized => _isInitialized;
+  Set<String> get blockedCreatorIds => Set.unmodifiable(_blockedCreatorIds);
+
+  bool isCreatorBlocked(String creatorKey) {
+    if (creatorKey.isEmpty) return false;
+    return _blockedCreatorIds.contains(creatorKey);
+  }
 
   /// Retrieves the authenticated JWT session token from memory or SharedPreferences
   Future<String?> getToken() async {
@@ -57,6 +67,8 @@ class AuthService extends ChangeNotifier {
       if (userJson != null && userJson.isNotEmpty) {
         _currentUser = UserModel.fromJson(jsonDecode(userJson), token: _token);
       }
+      final blockedList = prefs.getStringList(_prefBlockedKey) ?? [];
+      _blockedCreatorIds.addAll(blockedList);
     } catch (_) {
       // Ignore cache restore errors
     } finally {
@@ -209,6 +221,49 @@ class AuthService extends ChangeNotifier {
     _currentUser = updated;
     _persistSession();
     notifyListeners();
+  }
+
+  Future<void> blockCreator(String creatorId, {String? fallbackName}) async {
+    final key = creatorId.isNotEmpty ? creatorId : (fallbackName ?? '');
+    if (key.isEmpty) return;
+    _blockedCreatorIds.add(key);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_prefBlockedKey, _blockedCreatorIds.toList());
+    } catch (_) {}
+    if (_token != null && _token!.isNotEmpty && creatorId.isNotEmpty) {
+      await _apiService.blockUser(token: _token!, targetUserId: creatorId);
+    }
+    notifyListeners();
+  }
+
+  Future<void> syncBlockedCreators() async {
+    if (_token == null || _token!.isEmpty) return;
+    final list = await _apiService.fetchBlockedUsers(_token!);
+    if (list.isNotEmpty) {
+      _blockedCreatorIds.addAll(list);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(_prefBlockedKey, _blockedCreatorIds.toList());
+      } catch (_) {}
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteAccount() async {
+    if (_token == null || _token!.isEmpty) {
+      return {'success': false, 'error': 'You must be signed in to delete your account.'};
+    }
+    final res = await _apiService.deleteOwnAccount(_token!);
+    if (res['success'] == true) {
+      _blockedCreatorIds.clear();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_prefBlockedKey);
+      } catch (_) {}
+      await logout();
+    }
+    return res;
   }
 
   Future<void> logout() async {

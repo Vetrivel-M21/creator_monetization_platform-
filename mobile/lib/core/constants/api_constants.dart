@@ -60,4 +60,17 @@ class ApiConstants {
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration requestTimeout = Duration(seconds: 15);
   static const Duration uploadTimeout = Duration(minutes: 5);
+
+  // Public Play Store Compliance & Legal URLs
+  static String get privacyPolicyUrl => '$serverRoot/privacy-policy';
+  static String get termsUrl => '$serverRoot/terms';
+  static String get accountDeletionUrl => '$serverRoot/delete-account';
+  static const String supportEmail = 'support@aurapictures.online';
+  static const String legalEmail = 'legal@aurapictures.online';
+
+  // Google OAuth Web Client ID for Android idToken audience verification
+  static const String googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '91550463965-ah0kd426v9qfq4lb8jskbko7p0ar9op4.apps.googleusercontent.com',
+  );
 }
