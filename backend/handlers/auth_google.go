@@ -49,6 +49,7 @@ func GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	googleClientID := os.Getenv("GOOGLE_CLIENT_ID")
+	googleAndroidClientID := os.Getenv("GOOGLE_ANDROID_CLIENT_ID")
 	googleClientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
 	if googleClientID == "" {
 		logger.ErrorLogger.Println("[GoogleAuth] GOOGLE_CLIENT_ID environment variable is not configured")
@@ -91,9 +92,11 @@ func GoogleLogin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			// Security: verify audience matches our application's client ID
-			if info.Aud != googleClientID && info.Azp != googleClientID {
-				logger.ErrorLogger.Printf("[GoogleAuth] Token audience mismatch: token aud=%s, expected=%s", info.Aud, googleClientID)
+			// Security: verify audience/azp matches our application's web or Android client ID
+			matchesWeb := googleClientID != "" && (info.Aud == googleClientID || info.Azp == googleClientID)
+			matchesAndroid := googleAndroidClientID != "" && (info.Aud == googleAndroidClientID || info.Azp == googleAndroidClientID)
+			if !matchesWeb && !matchesAndroid {
+				logger.ErrorLogger.Printf("[GoogleAuth] Token audience mismatch: token aud=%s azp=%s, expected web=%s android=%s", info.Aud, info.Azp, googleClientID, googleAndroidClientID)
 			}
 
 			verifiedEmail = strings.ToLower(strings.TrimSpace(info.Email))
