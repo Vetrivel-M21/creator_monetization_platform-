@@ -245,7 +245,8 @@ class _AuthSheetState extends State<AuthSheet> with SingleTickerProviderStateMix
       if (success) {
         Navigator.of(context).pop(true);
       } else {
-        setState(() => _errorMessage = 'Google Sign-In was cancelled or failed. Please try again.');
+        setState(() => _errorMessage = AuthService.instance.lastAuthError ??
+            'Google Sign-In was cancelled or failed. Please try again.');
       }
     }
   }

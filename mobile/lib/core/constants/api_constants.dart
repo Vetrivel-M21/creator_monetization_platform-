@@ -68,9 +68,9 @@ class ApiConstants {
   static const String supportEmail = 'support@aurapictures.online';
   static const String legalEmail = 'legal@aurapictures.online';
 
-  // Google OAuth Web Client ID for Android idToken audience verification
+  // Optional Google OAuth Web Client ID (only pass via --dart-define if in the same GCP project as Android Client ID)
   static const String googleWebClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: '91550463965-ah0kd426v9qfq4lb8jskbko7p0ar9op4.apps.googleusercontent.com',
+    defaultValue: '',
   );
 }

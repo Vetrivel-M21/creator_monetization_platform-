@@ -20,12 +20,15 @@ class AuthService extends ChangeNotifier {
   final ApiService _apiService = ApiService();
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: ['email', 'profile'],
-    serverClientId: ApiConstants.googleWebClientId,
+    serverClientId: ApiConstants.googleWebClientId.isNotEmpty
+        ? ApiConstants.googleWebClientId
+        : null,
   );
 
   UserModel? _currentUser;
   String? _token;
   bool _isInitialized = false;
+  String? _lastAuthError;
   final Set<String> _blockedCreatorIds = {};
 
   UserModel? get currentUser => _currentUser;
@@ -33,6 +36,7 @@ class AuthService extends ChangeNotifier {
   bool get isLoggedIn => _token != null && _token!.isNotEmpty && _currentUser != null;
   bool get isGuest => !isLoggedIn;
   bool get isInitialized => _isInitialized;
+  String? get lastAuthError => _lastAuthError;
   Set<String> get blockedCreatorIds => Set.unmodifiable(_blockedCreatorIds);
 
   bool isCreatorBlocked(String creatorKey) {
@@ -164,21 +168,26 @@ class AuthService extends ChangeNotifier {
 
   /// Real Google Sign-In via official google_sign_in package
   Future<bool> signInWithGoogle() async {
+    _lastAuthError = null;
     try {
       final GoogleSignInAccount? account = await _googleSignIn.signIn();
       if (account == null) {
-        // User aborted the Google login sheet
+        _lastAuthError = 'Google Sign-In was cancelled.';
         return false;
       }
 
       final GoogleSignInAuthentication auth = await account.authentication;
-      final credential = auth.idToken ?? auth.accessToken;
-      if (credential == null || credential.isEmpty) {
+      final idToken = auth.idToken ?? '';
+      final accessToken = auth.accessToken ?? '';
+      final credential = idToken.isNotEmpty ? idToken : accessToken;
+      if (credential.isEmpty) {
+        _lastAuthError = 'Google Sign-In did not return a token. Verify SHA-1 in Google Cloud.';
         return false;
       }
 
       final result = await _apiService.googleLogin(
         idToken: credential,
+        accessToken: accessToken,
         email: account.email,
         name: account.displayName,
       );
@@ -190,8 +199,10 @@ class AuthService extends ChangeNotifier {
         notifyListeners();
         return true;
       }
+      _lastAuthError = 'Backend rejected Google login token.';
     } catch (e) {
       debugPrint('[AuthService] Google Sign-In error: $e');
+      _lastAuthError = 'Google Sign-In error: $e';
     }
     return false;
   }

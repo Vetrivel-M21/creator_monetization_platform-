@@ -369,11 +369,15 @@ class ApiService {
 
   Future<Map<String, dynamic>?> googleLogin({
     required String idToken,
+    String? accessToken,
     String? email,
     String? name,
   }) async {
     try {
       final payload = <String, dynamic>{'credential': idToken};
+      if (accessToken != null && accessToken.isNotEmpty) {
+        payload['access_token'] = accessToken;
+      }
       if (email != null) payload['email'] = email;
       if (name != null) payload['name'] = name;
 

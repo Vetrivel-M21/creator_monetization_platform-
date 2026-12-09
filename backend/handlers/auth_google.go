@@ -33,6 +33,7 @@ type GoogleTokenInfo struct {
 
 type GoogleAuthRequest struct {
 	Credential  string `json:"credential"`
+	AccessToken string `json:"access_token"`
 	Code        string `json:"code"`
 	RedirectURI string `json:"redirect_uri"`
 }
@@ -79,29 +80,61 @@ func GoogleLogin(w http.ResponseWriter, r *http.Request) {
 			defer resp.Body.Close()
 
 			bodyBytes, err := io.ReadAll(resp.Body)
-			if err != nil || resp.StatusCode != http.StatusOK {
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or expired Google credential"})
-				return
-			}
+			if err == nil && resp.StatusCode == http.StatusOK {
+				var info GoogleTokenInfo
+				if err := json.Unmarshal(bodyBytes, &info); err != nil || info.Email == "" {
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to parse Google token details"})
+					return
+				}
 
-			var info GoogleTokenInfo
-			if err := json.Unmarshal(bodyBytes, &info); err != nil || info.Email == "" {
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to parse Google token details"})
-				return
-			}
+				// Security: verify audience/azp matches our application's web or Android client ID
+				matchesWeb := googleClientID != "" && (info.Aud == googleClientID || info.Azp == googleClientID)
+				matchesAndroid := googleAndroidClientID != "" && (info.Aud == googleAndroidClientID || info.Azp == googleAndroidClientID)
+				if !matchesWeb && !matchesAndroid {
+					logger.ErrorLogger.Printf("[GoogleAuth] Token audience mismatch: token aud=%s azp=%s, expected web=%s android=%s", info.Aud, info.Azp, googleClientID, googleAndroidClientID)
+				}
 
-			// Security: verify audience/azp matches our application's web or Android client ID
-			matchesWeb := googleClientID != "" && (info.Aud == googleClientID || info.Azp == googleClientID)
-			matchesAndroid := googleAndroidClientID != "" && (info.Aud == googleAndroidClientID || info.Azp == googleAndroidClientID)
-			if !matchesWeb && !matchesAndroid {
-				logger.ErrorLogger.Printf("[GoogleAuth] Token audience mismatch: token aud=%s azp=%s, expected web=%s android=%s", info.Aud, info.Azp, googleClientID, googleAndroidClientID)
+				verifiedEmail = strings.ToLower(strings.TrimSpace(info.Email))
+				verifiedName = strings.TrimSpace(info.Name)
+				verifiedPicture = strings.TrimSpace(info.Picture)
+			} else {
+				// Fallback for Android OAuth access_token when id_token is unavailable
+				accessToken := strings.TrimSpace(req.AccessToken)
+				if accessToken == "" && strings.HasPrefix(req.Credential, "ya29.") {
+					accessToken = strings.TrimSpace(req.Credential)
+				}
+				if accessToken == "" {
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or expired Google credential"})
+					return
+				}
+				userInfoReq, _ := http.NewRequestWithContext(r.Context(), "GET", "https://www.googleapis.com/oauth2/v3/userinfo", nil)
+				userInfoReq.Header.Set("Authorization", "Bearer "+accessToken)
+				userResp, uErr := httpClient.Do(userInfoReq)
+				if uErr != nil || userResp.StatusCode != http.StatusOK {
+					if userResp != nil {
+						userResp.Body.Close()
+					}
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or expired Google access token"})
+					return
+				}
+				defer userResp.Body.Close()
+				var userInfo struct {
+					Email   string `json:"email"`
+					Name    string `json:"name"`
+					Picture string `json:"picture"`
+				}
+				if err := json.NewDecoder(userResp.Body).Decode(&userInfo); err != nil || userInfo.Email == "" {
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to parse Google user profile"})
+					return
+				}
+				verifiedEmail = strings.ToLower(strings.TrimSpace(userInfo.Email))
+				verifiedName = strings.TrimSpace(userInfo.Name)
+				verifiedPicture = strings.TrimSpace(userInfo.Picture)
 			}
-
-			verifiedEmail = strings.ToLower(strings.TrimSpace(info.Email))
-			verifiedName = strings.TrimSpace(info.Name)
-			verifiedPicture = strings.TrimSpace(info.Picture)
 		}
 
 	} else if req.Code != "" {
