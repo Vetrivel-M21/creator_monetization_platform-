@@ -38,7 +38,7 @@
   - Added **Profile -> Delete Account & Data** (`DELETE /api/user/account`) requiring typing `DELETE` to permanently erase profile, channel, uploaded videos, comments, KYC, wallet ledger, support threads, and FCM tokens.
 - **Public Web Account Deletion (`backend/handlers/compliance.go`)**:
   - Added `POST /api/public/delete-account` supporting verification via **Email + Password** OR **Email + 6-digit OTP** (for Google Sign-In / OTP users) without requiring the mobile app.
-- **Contact Domain Fix**: Replaced placeholder `legal@aura.com` / `support@aura.com` with `legal@aurapictures.online` and `support@aurapictures.online`.
+- **Contact Domain Fix**: Updated contact email to `armssinfotect@gmail.com`.
 
 ### D. User-Generated Content (UGC) Safety & Auth Hardening
 - **In-App Report & Block (`mobile/lib/presentation/widgets/report_block_sheet.dart`, `backend/handlers/compliance.go`)**:

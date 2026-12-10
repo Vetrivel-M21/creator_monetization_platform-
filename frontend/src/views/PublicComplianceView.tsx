@@ -160,7 +160,7 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <div className="w-full h-screen overflow-y-auto bg-[#F8FAFC] text-[#0F172A]">
       {/* Top Bar */}
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#DCE7F6]">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -247,15 +247,49 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
               </div>
             </div>
 
-            <section className="space-y-2">
-              <h3 className="text-base font-bold text-[#0F172A]">1. Information We Collect</h3>
-              <ul className="list-disc pl-5 space-y-1.5">
-                <li><strong>Account &amp; Profile Information:</strong> Name, email address, mobile number (optional), age, channel name, bio, and profile/channel logo.</li>
-                <li><strong>Google Sign-In Information:</strong> When signing in with Google OAuth, we receive your verified email address, display name, and Google profile photo URL.</li>
-                <li><strong>Creator KYC &amp; Payout Details:</strong> When creators submit KYC for royalty withdrawals, we collect Aadhaar number, PAN number, bank account number, IFSC code, bank name, and account holder name solely for identity verification and bank payout settlement.</li>
-                <li><strong>User-Generated Content &amp; Interactions:</strong> Uploaded videos, thumbnails, comments, likes, shares, subscriptions, content moderation reports, and support chat messages.</li>
-                <li><strong>Device &amp; Push Notification Tokens:</strong> Firebase Cloud Messaging (FCM) device token and platform type (Android/Web) to deliver upload approval, KYC, and payout notifications.</li>
-              </ul>
+            <section className="space-y-3">
+              <h3 className="text-base font-bold text-[#0F172A]">1. Information We Collect &amp; Why</h3>
+              <p>
+                We only collect information needed to operate Aura Entertainment, authenticate your account, stream videos, moderate content, and settle creator earnings:
+              </p>
+              <div className="overflow-x-auto rounded-2xl border border-[#DCE7F6]">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-[#F8FAFC] text-[#0F172A]">
+                    <tr>
+                      <th className="p-3 border-b border-[#DCE7F6]">Data Type</th>
+                      <th className="p-3 border-b border-[#DCE7F6]">Examples</th>
+                      <th className="p-3 border-b border-[#DCE7F6]">Purpose</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    <tr>
+                      <td className="p-3 font-semibold text-[#0F172A]">Account &amp; Profile</td>
+                      <td className="p-3">Full name, email address, optional phone number, age, channel name, bio, profile avatar</td>
+                      <td className="p-3">Account creation, sign-in, channel display, and creator support</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-semibold text-[#0F172A]">Google Sign-In</td>
+                      <td className="p-3">Verified Google email, display name, Google profile photo, OAuth token</td>
+                      <td className="p-3">One-tap authentication when you choose Continue with Google</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-semibold text-[#0F172A]">Creator KYC &amp; Payouts</td>
+                      <td className="p-3">Aadhaar number, PAN number, bank account number, IFSC code, bank &amp; holder name</td>
+                      <td className="p-3">Identity verification, tax compliance, and bank royalty withdrawals (18+ creators only)</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-semibold text-[#0F172A]">User Content &amp; Activity</td>
+                      <td className="p-3">Uploaded videos, thumbnails, comments, likes, shares, watch counts, moderation reports</td>
+                      <td className="p-3">Video streaming, creator quota calculation, and community safety</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-semibold text-[#0F172A]">Device &amp; Push Token</td>
+                      <td className="p-3">Firebase Cloud Messaging (FCM) token and device platform (Android / Web)</td>
+                      <td className="p-3">Sending video review, KYC, and payout status notifications</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <section className="space-y-2">
@@ -268,16 +302,23 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-base font-bold text-[#0F172A]">3. How We Use &amp; Protect Your Data</h3>
+              <h3 className="text-base font-bold text-[#0F172A]">3. How We Use, Share &amp; Protect Your Data</h3>
               <p>
-                All network traffic between the mobile app, web platform, and servers is encrypted via HTTPS/TLS. Passwords are salted and hashed with bcrypt. We do not sell your personal data to third parties or display third-party behavioral ad trackers. Data is shared only with essential infrastructure providers (such as Google Firebase for authentication/push notifications and authorized banking/payout partners when you request a creator withdrawal).
+                All network traffic between the mobile app, web platform, and servers is encrypted via HTTPS/TLS. Passwords are salted and hashed with bcrypt. We <strong>do not sell</strong> your personal data to advertisers and <strong>do not</strong> include third-party advertising SDKs.
               </p>
+              <p>
+                Data is shared only with essential service providers strictly required to run the platform:
+              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li><strong>Google Firebase / Google Sign-In:</strong> For authentication and push notification delivery.</li>
+                <li><strong>Email &amp; Payout Partners:</strong> For sending 6-digit email verification codes and settling creator bank withdrawals.</li>
+              </ul>
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-base font-bold text-[#0F172A]">4. Account &amp; Data Deletion Rights</h3>
+              <h3 className="text-base font-bold text-[#0F172A]">4. Data Retention, Account Deletion &amp; User Rights</h3>
               <p>
-                You may permanently delete your account and personal data at any time:
+                We retain your account data only while your account is active. You may permanently delete your account and personal data at any time:
               </p>
               <ul className="list-disc pl-5 space-y-1">
                 <li><strong>In-App:</strong> Open Aura Entertainment &rarr; Profile &rarr; <em>Delete Account &amp; Data</em>.</li>
@@ -293,18 +334,24 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
                   at <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">https://entertainment.aurapictures.online/delete-account</code>.
                 </li>
               </ul>
+              <p className="text-xs text-[#64748B]">
+                Upon deletion, your profile, channel, uploaded videos, comments, KYC records, support threads, and FCM tokens are permanently removed. Completed financial payout audit records may be retained only where required by applicable tax or banking law.
+              </p>
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-base font-bold text-[#0F172A]">5. Children&apos;s Privacy &amp; Contact</h3>
+              <h3 className="text-base font-bold text-[#0F172A]">5. Age Eligibility &amp; Children&apos;s Privacy</h3>
               <p>
-                Aura Entertainment is intended for users aged 13 and older (18+ for creator financial payouts and KYC). For privacy inquiries or data requests, contact{' '}
-                <a href="mailto:support@aurapictures.online" className="text-[#2563EB] underline font-medium">
-                  support@aurapictures.online
-                </a>{' '}
-                or{' '}
-                <a href="mailto:legal@aurapictures.online" className="text-[#2563EB] underline font-medium">
-                  legal@aurapictures.online
+                Aura Entertainment is intended for users aged <strong>13 and older</strong> (and <strong>18+</strong> for creator monetization KYC and bank payouts). We do not knowingly collect personal information from children under 13. If you believe a child under 13 has provided personal data, please contact us for immediate removal.
+              </p>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-base font-bold text-[#0F172A]">6. Contact Us</h3>
+              <p>
+                For privacy inquiries, data access, or deletion assistance, contact{' '}
+                <a href="mailto:armssinfotect@gmail.com" className="text-[#2563EB] underline font-medium">
+                  armssinfotect@gmail.com
                 </a>.
               </p>
             </section>
@@ -563,8 +610,8 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
 
               <p className="text-[11px] text-[#64748B]">
                 Need assistance? Contact our privacy &amp; support team at{' '}
-                <a href="mailto:support@aurapictures.online" className="text-[#2563EB] underline">
-                  support@aurapictures.online
+                <a href="mailto:armssinfotect@gmail.com" className="text-[#2563EB] underline">
+                  armssinfotect@gmail.com
                 </a>.
               </p>
             </section>

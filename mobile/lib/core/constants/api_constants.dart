@@ -65,8 +65,8 @@ class ApiConstants {
   static String get privacyPolicyUrl => '$serverRoot/privacy-policy';
   static String get termsUrl => '$serverRoot/terms';
   static String get accountDeletionUrl => '$serverRoot/delete-account';
-  static const String supportEmail = 'support@aurapictures.online';
-  static const String legalEmail = 'legal@aurapictures.online';
+  static const String supportEmail = 'armssinfotect@gmail.com';
+  static const String legalEmail = 'armssinfotect@gmail.com';
 
   // Optional Google OAuth Web Client ID (only pass via --dart-define if in the same GCP project as Android Client ID)
   static const String googleWebClientId = String.fromEnvironment(

@@ -1,0 +1,102 @@
+================================================================================
+GOOGLE PLAY STORE UPLOAD DETAILS — AURA ENTERTAINMENT
+================================================================================
+
+1. APP IDENTITY & STORE LISTING
+--------------------------------------------------------------------------------
+App Name:             Aura Entertainment
+Package Name / ID:    com.armss.creator_monetization_app
+Default Language:     English (United States) - en-US
+App or Game:          App
+Free or Paid:         Free
+Category:             Video Players & Editors (or Entertainment)
+
+Short Description (max 80 chars):
+Watch human-made videos & shorts, upload content, and earn creator royalties.
+
+Full Description:
+Aura Entertainment is a creator-first video streaming and monetization platform built exclusively for original, human-authored videos and vertical shorts.
+
+Key Features:
+• Watch & Discover: Stream 16:9 landscape videos and 9:16 vertical shorts with adaptive bitrate playback.
+• Creator Studio: Upload original videos, track duration quotas, and monitor milestone rewards.
+• Bank KYC & Payouts: Verified creators (18+) can submit KYC details and request direct bank settlements.
+• Community Safety: Report inappropriate videos or comments and block creators anytime.
+• Full Privacy Control: Manage app permissions and delete your account anytime in-app or on the web.
+
+
+2. REQUIRED URLS & CONTACT DETAILS (STORE LISTING & APP CONTENT)
+--------------------------------------------------------------------------------
+Website URL:          https://entertainment.aurapictures.online
+Privacy Policy URL:   https://entertainment.aurapictures.online/privacy-policy
+Terms of Service URL: https://entertainment.aurapictures.online/terms
+Account Deletion URL: https://entertainment.aurapictures.online/delete-account
+Support Email:        armssinfotect@gmail.com
+Legal Email:          armssinfotect@gmail.com
+
+
+3. APP ACCESS — GOOGLE REVIEWER TEST ACCOUNT
+--------------------------------------------------------------------------------
+Does your app restrict access?  -> Yes (Some features require sign-in)
+Sign-in Method:                 Email & Password
+Test Account Email:             reviewer@aurapictures.online
+Test Account Password:          AuraReview@2026
+
+Instructions for Reviewer:
+1. Open the app and review or skip optional permissions on the initial screen.
+2. Browse public videos/shorts as guest, or tap Profile / Studio to sign in.
+3. Choose "Sign In" tab, enter Email: reviewer@aurapictures.online and Password: AuraReview@2026.
+4. You can test video playback, comments, Report/Block safety menu, Creator Studio, and Profile -> Delete Account & Data.
+(Note: Please do not permanently delete the shared reviewer account during initial review unless testing deletion last.)
+
+
+4. AGE CATEGORY, TARGET AUDIENCE & CONTENT RATING
+--------------------------------------------------------------------------------
+Target Age Group:     18 and older (Recommended) OR 13+ (13-15, 16-17, 18+)
+                      * Recommended: Select "18 and older" (or 16-17 & 18+) so Google Play Families Policy does not restrict KYC / bank payout features.
+Appeals to Children?  No
+Content Rating (IARC):
+- Category:           Social / Streaming / User-Generated Content
+- User-Generated Content (UGC): Yes (Users can upload videos & post comments; in-app Report & Block tools provided)
+- Violence / Sexual / Profanity / Drugs: None by default (moderated UGC)
+- Shares User Location: No
+- Digital Purchases / IAP: No (Creators receive payouts; viewers do not buy digital items in-app)
+
+
+5. DATA SAFETY FORM — SAVED & COLLECTED DATA
+--------------------------------------------------------------------------------
+Does your app collect or share any required user data types? -> Yes
+Is all user data collected encrypted in transit?           -> Yes (HTTPS/TLS)
+Do you provide a way for users to request data deletion?   -> Yes
+  - In-app deletion: Profile -> Delete Account & Data
+  - Web deletion URL: https://entertainment.aurapictures.online/delete-account
+
+Data Types Collected (Mark "Collected", NOT "Sold"):
+1) Personal info:
+   - Name (Collected | App functionality, Account management | Optional/Required for account)
+   - Email address (Collected | App functionality, Account management)
+   - Phone number (Collected | App functionality, Account management | Optional)
+   - User IDs (Collected | App functionality, Account management)
+   - Other info / Age (Collected | Account management)
+2) Financial info (Only when 18+ creator submits KYC for payouts):
+   - Bank account / IFSC / PAN / Aadhaar for payout & tax verification (Collected | App functionality, Fraud prevention & compliance | Optional for viewers)
+3) Photos and videos:
+   - Videos & thumbnail/logo images uploaded by creator (Collected | App functionality | Optional)
+4) App activity:
+   - App interactions (likes, views, comments, moderation reports) (Collected | App functionality, Analytics)
+5) Device or other IDs:
+   - Firebase Cloud Messaging (FCM) push token (Collected | App functionality / Notifications)
+
+
+6. APP CONTENT DECLARATIONS
+--------------------------------------------------------------------------------
+- Ads:                No, my app does not contain ads.
+- Financial Features: Creator royalty payouts / withdrawals only (not loans, crypto, or banking services).
+- Government Apps:    No.
+- News Apps:          No.
+- Permissions Used:
+  * POST_NOTIFICATIONS (Optional push alerts for video approvals, KYC, payouts)
+  * READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE (Selecting videos, thumbnails, and channel logos for upload)
+  * INTERNET / ACCESS_NETWORK_STATE (Streaming & API sync)
+================================================================================
+

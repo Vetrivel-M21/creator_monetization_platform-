@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, ShieldCheck, FileText, CheckCircle2, Lock, Scale, AlertCircle } from 'lucide-react';
 
 interface LegalModalProps {
@@ -13,6 +13,12 @@ export const LegalModal: React.FC<LegalModalProps> = ({
   initialTab = 'terms',
 }) => {
   const [activeTab, setActiveTab] = useState<'terms' | 'privacy'>(initialTab);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 
@@ -72,7 +78,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 text-xs text-[#334155] leading-relaxed space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-6 text-xs text-[#334155] leading-relaxed space-y-6">
           {activeTab === 'terms' ? (
             <div className="space-y-6">
               <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-start gap-3">
@@ -181,8 +187,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                   <a href="/delete-account" className="text-[#2563EB] underline font-semibold">
                     Account Deletion Portal
                   </a>, or by emailing{' '}
-                  <a href="mailto:support@aurapictures.online" className="text-[#2563EB] underline">
-                    support@aurapictures.online
+                  <a href="mailto:armssinfotect@gmail.com" className="text-[#2563EB] underline">
+                    armssinfotect@gmail.com
                   </a>.
                 </p>
               </section>
@@ -193,7 +199,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-[#DCE7F6] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#64748B]">
-            Questions? Contact <a href="mailto:legal@aurapictures.online" className="text-[#2563EB] underline">legal@aurapictures.online</a>
+            Questions? Contact <a href="mailto:armssinfotect@gmail.com" className="text-[#2563EB] underline">armssinfotect@gmail.com</a>
             {' • '}
             <a href="/privacy-policy" className="text-[#2563EB] underline">Public Privacy URL</a>
             {' • '}

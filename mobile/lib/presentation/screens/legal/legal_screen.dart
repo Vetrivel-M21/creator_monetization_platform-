@@ -92,9 +92,11 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
   }
 
   Widget _buildTermsTab() {
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      children: [
+    return Scrollbar(
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        children: [
         // Notice banner
         Container(
           padding: const EdgeInsets.all(14),
@@ -163,13 +165,16 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         ),
         const SizedBox(height: 24),
       ],
+      ),
     );
   }
 
   Widget _buildPrivacyTab() {
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      children: [
+    return Scrollbar(
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        children: [
         // Security Banner
         Container(
           padding: const EdgeInsets.all(14),
@@ -197,28 +202,28 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         _buildSectionCard(
           title: '1. Information We Collect',
           body:
-              '• Profile Data: Full name, email address, mobile number, age, channel name, bio, and profile avatar.\n• Google Authentication: Verified email address, display name, and OAuth token.\n• KYC Identity Data: Aadhaar number, PAN card number, bank account details, and IFSC code solely for creator payout verification.\n• Device & Push Tokens: Firebase Cloud Messaging (FCM) token to deliver upload, KYC, and payout alerts.\n• Permissions: Optional Notification permission and Photos/Videos media access for creator uploads.',
+              '• Account & Profile Data: Full name, email address, optional mobile number, age, channel name, bio, and profile avatar.\n• Google Sign-In: Verified email address, display name, profile photo, and OAuth token.\n• Creator KYC & Payout Data: Aadhaar number, PAN card number, bank account number, and IFSC code (collected only when 18+ creators submit KYC for bank payouts).\n• Content & Interactions: Uploaded videos, thumbnails, comments, likes, shares, and moderation reports.\n• Device & Push Tokens: Firebase Cloud Messaging (FCM) token to deliver upload, KYC, and payout alerts.',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
-          title: '2. How Information is Used',
+          title: '2. App Permissions & Why We Ask',
           body:
-              '• Operating streaming services and CMAF adaptive bitrate delivery.\n• Calculating creator monetization royalties and processing bank payouts.\n• Enforcing community safety, UGC moderation, and anti-bot fraud protection.',
+              '• Notifications: Optional permission for video review, KYC, and payout alerts.\n• Photos & Videos / Media: Used only when you pick a video, thumbnail, or channel logo from your device to upload.\n• Internet: Required to stream videos and sync your account securely over HTTPS.',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
-          title: '3. Data Security & Encryption',
+          title: '3. Data Sharing & Security',
           body:
-              'All data in transit is encrypted using TLS/HTTPS. Passwords are salted and hashed using bcrypt. We do not sell your personal data or run third-party behavioral ad trackers.',
+              'All data in transit is encrypted using TLS/HTTPS. Passwords are salted and hashed using bcrypt. We do not sell your personal data or use third-party advertising trackers. Data is shared only with essential service providers (Google Firebase for sign-in/push and authorized payout partners for creator withdrawals).',
         ),
         const SizedBox(height: 14),
 
         _buildSectionCard(
-          title: '4. Data Retention & Account Deletion Rights',
+          title: '4. Data Retention, Deletion & Age Policy',
           body:
-              'You can permanently delete your account and associated personal data anytime inside the app (Profile → Delete Account & Data), via our Web Account Deletion Portal (${ApiConstants.accountDeletionUrl}), or by emailing ${ApiConstants.legalEmail}.',
+              'Aura Entertainment is for users aged 13+ (18+ for creator KYC and bank payouts). You can permanently delete your account anytime inside the app (Profile → Delete Account & Data), via our Web Account Deletion Portal (${ApiConstants.accountDeletionUrl}), or by emailing ${ApiConstants.legalEmail}.',
         ),
         const SizedBox(height: 14),
         OutlinedButton.icon(
@@ -243,6 +248,7 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         ),
         const SizedBox(height: 24),
       ],
+      ),
     );
   }
 
