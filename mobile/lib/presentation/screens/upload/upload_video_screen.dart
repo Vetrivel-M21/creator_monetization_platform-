@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/services/api_service.dart';
@@ -83,39 +83,36 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
 
   Future<void> _pickVideo() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.video,
-        allowMultiple: false,
+      final picked = await ImagePicker().pickVideo(
+        source: ImageSource.gallery,
       );
-      if (result != null && result.files.single.path != null) {
-        final file = result.files.single;
+      if (picked != null && picked.path.isNotEmpty) {
+        final size = await picked.length();
         setState(() {
-          _videoPath = file.path;
-          _videoFileName = file.name;
-          _videoSizeBytes = file.size;
+          _videoPath = picked.path;
+          _videoFileName = picked.name;
+          _videoSizeBytes = size;
           _errorMessage = null;
         });
       }
     } catch (e) {
-      setState(() => _errorMessage = 'Media access error: Please allow photo & video permissions in device settings to pick video files ($e)');
+      setState(() => _errorMessage = 'Could not open system video picker: $e');
     }
   }
 
   Future<void> _pickThumbnail() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: false,
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
       );
-      if (result != null && result.files.single.path != null) {
-        final file = result.files.single;
+      if (picked != null && picked.path.isNotEmpty) {
         setState(() {
-          _thumbnailPath = file.path;
-          _thumbnailFileName = file.name;
+          _thumbnailPath = picked.path;
+          _thumbnailFileName = picked.name;
         });
       }
     } catch (e) {
-      setState(() => _errorMessage = 'Media access error: Please allow photo & media permissions to select a thumbnail ($e)');
+      setState(() => _errorMessage = 'Could not open system photo picker: $e');
     }
   }
 

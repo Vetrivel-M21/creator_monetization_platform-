@@ -296,7 +296,7 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
               <h3 className="text-base font-bold text-[#0F172A]">2. Mobile App Permissions &amp; Why We Request Them</h3>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li><strong>Notifications (POST_NOTIFICATIONS):</strong> Optional permission used to notify creators about video review status, KYC verification updates, payout transfers, and channel activity.</li>
-                <li><strong>Photos &amp; Videos / Media Access (READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE):</strong> Used only when you choose to select a video file, thumbnail image, or channel logo from your device for upload.</li>
+                <li><strong>Android System Photo Picker:</strong> Used when you choose to select a video file, thumbnail image, or channel logo to upload; Aura does not request broad gallery/storage permissions.</li>
                 <li><strong>Internet &amp; Network State:</strong> Required to stream videos and sync creator dashboard data securely over HTTPS.</li>
               </ul>
             </section>

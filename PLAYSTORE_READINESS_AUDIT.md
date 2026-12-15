@@ -22,7 +22,7 @@
 - **Initial Launch Screen (`mobile/lib/presentation/screens/onboarding/initial_permissions_screen.dart`)**:
   - Shown on first app open (`mobile/lib/main.dart`) with clear prominent disclosure before requesting OS permissions:
     1. **Push Notifications (`POST_NOTIFICATIONS`)** — video review updates, KYC status, and payout settlements.
-    2. **Photos & Videos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE` <= API 32)** — selecting videos, thumbnails, and channel logos for upload.
+    2. **Android System Photo Picker (No broad media permissions)** — selecting videos, thumbnails, and channel logos for upload without `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, or `READ_EXTERNAL_STORAGE`.
   - Provides both **Allow Permissions & Continue** and **Continue Without Optional Permissions** (Google Play forbids blocking core browsing/viewing if optional permissions are declined).
   - Also accessible anytime via **Profile -> App Permissions**.
 

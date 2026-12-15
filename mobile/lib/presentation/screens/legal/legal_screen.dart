@@ -209,7 +209,7 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         _buildSectionCard(
           title: '2. App Permissions & Why We Ask',
           body:
-              '• Notifications: Optional permission for video review, KYC, and payout alerts.\n• Photos & Videos / Media: Used only when you pick a video, thumbnail, or channel logo from your device to upload.\n• Internet: Required to stream videos and sync your account securely over HTTPS.',
+              '• Notifications: Optional permission for video review, KYC, and payout alerts.\n• System Photo Picker: Used when you select a video, thumbnail, or channel logo to upload — Aura does not request broad access to your device photo/video library.\n• Internet: Required to stream videos and sync your account securely over HTTPS.',
         ),
         const SizedBox(height: 14),
 

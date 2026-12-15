@@ -38,7 +38,6 @@ class InitialPermissionsScreen extends StatefulWidget {
 
 class _InitialPermissionsScreenState extends State<InitialPermissionsScreen> {
   bool _notifGranted = false;
-  bool _mediaGranted = false;
   bool _isRequesting = false;
 
   @override
@@ -50,20 +49,9 @@ class _InitialPermissionsScreenState extends State<InitialPermissionsScreen> {
   Future<void> _refreshStatuses() async {
     try {
       final notif = await Permission.notification.status;
-      bool mediaOk = false;
-      if (Platform.isAndroid) {
-        final photos = await Permission.photos.status;
-        final videos = await Permission.videos.status;
-        final storage = await Permission.storage.status;
-        mediaOk = photos.isGranted || videos.isGranted || storage.isGranted;
-      } else {
-        final photos = await Permission.photos.status;
-        mediaOk = photos.isGranted;
-      }
       if (mounted) {
         setState(() {
           _notifGranted = notif.isGranted;
-          _mediaGranted = mediaOk;
         });
       }
     } catch (_) {}
@@ -76,15 +64,6 @@ class _InitialPermissionsScreenState extends State<InitialPermissionsScreen> {
     try {
       if (Platform.isAndroid || Platform.isIOS) {
         await Permission.notification.request();
-        if (Platform.isAndroid) {
-          await [
-            Permission.photos,
-            Permission.videos,
-            Permission.storage,
-          ].request();
-        } else {
-          await Permission.photos.request();
-        }
       }
     } catch (_) {}
 
@@ -156,7 +135,7 @@ class _InitialPermissionsScreenState extends State<InitialPermissionsScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Before you start watching or uploading creator videos, please review the optional device permissions Aura uses to deliver notifications and media uploads.',
+                'Before you start watching or uploading creator videos, please review the optional notification permission Aura uses to keep you updated.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,
@@ -178,15 +157,15 @@ class _InitialPermissionsScreenState extends State<InitialPermissionsScreen> {
               ),
               const SizedBox(height: 14),
 
-              // Permission Card 2: Photos & Videos
+              // Info Card 2: System Photo Picker (No broad media permission required)
               _buildPermissionCard(
                 icon: Icons.perm_media_outlined,
                 iconColor: AppColors.emerald,
-                title: 'Photos, Videos & Media Access',
-                badgeText: _mediaGranted ? 'Granted' : 'For Uploads',
-                isGranted: _mediaGranted,
+                title: 'Android Photo Picker (Privacy-First)',
+                badgeText: 'No Broad Access',
+                isGranted: true,
                 description:
-                    'Used only when you choose to upload a video, thumbnail image, or channel logo from your device gallery to Creator Studio.',
+                    'When you upload a video, thumbnail, or channel logo, Aura uses Android\'s built-in Photo Picker so you only share the specific file you select.',
               ),
               const SizedBox(height: 18),
 

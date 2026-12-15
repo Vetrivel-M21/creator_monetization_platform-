@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart'; 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/user_model.dart';
@@ -203,13 +203,12 @@ class ProfileScreen extends StatelessWidget {
           builder: (context, setModalState) {
             Future<void> pickNewLogo() async {
               try {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.image,
-                  allowMultiple: false,
+                final picked = await ImagePicker().pickImage(
+                  source: ImageSource.gallery,
                 );
-                if (result != null && result.files.single.path != null) {
+                if (picked != null && picked.path.isNotEmpty) {
                   setModalState(() {
-                    pickedLogoPath = result.files.single.path;
+                    pickedLogoPath = picked.path;
                     errorMessage = null;
                   });
                 }

@@ -96,7 +96,7 @@ Data Types Collected (Mark "Collected", NOT "Sold"):
 - News Apps:          No.
 - Permissions Used:
   * POST_NOTIFICATIONS (Optional push alerts for video approvals, KYC, payouts)
-  * READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE (Selecting videos, thumbnails, and channel logos for upload)
   * INTERNET / ACCESS_NETWORK_STATE (Streaming & API sync)
+  * Note: Uses Android System Photo Picker for selecting videos, thumbnails, and channel logos (no READ_MEDIA_IMAGES, READ_MEDIA_VIDEO, or READ_EXTERNAL_STORAGE permissions).
 ================================================================================
 
