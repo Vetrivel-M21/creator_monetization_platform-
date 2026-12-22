@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/video_model.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
+import '../../../data/services/invite_share_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
 import '../../widgets/report_block_sheet.dart';
@@ -769,14 +769,10 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                         icon: Icons.share_rounded,
                         label: 'Share',
                         onTap: () {
-                          Clipboard.setData(ClipboardData(text: video.videoUrl));
                           _api.shareVideo(video.id);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Short link copied to clipboard!'),
-                              backgroundColor: AppColors.primary,
-                              duration: Duration(seconds: 2),
-                            ),
+                          InviteShareService.shareVideo(
+                            video.title,
+                            creatorName: video.creatorName,
                           );
                         },
                       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/services/play_update_service.dart';
 import '../../core/services/push_service.dart';
 import '../../data/services/api_service.dart';
 import '../../data/services/auth_service.dart';
@@ -27,6 +28,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
     super.initState();
     _initPush();
     AuthService.instance.syncBlockedCreators();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      PlayUpdateService.checkForUpdate();
+    });
   }
 
   @override

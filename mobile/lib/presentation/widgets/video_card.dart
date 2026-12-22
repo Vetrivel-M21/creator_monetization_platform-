@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/video_model.dart';
+import '../../data/services/invite_share_service.dart';
 import 'comments_sheet.dart';
 
 class VideoCard extends StatefulWidget {
@@ -77,12 +78,9 @@ class _VideoCardState extends State<VideoCard> {
                 title: const Text('Share Video', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Share link copied to clipboard'),
-                      duration: Duration(seconds: 1),
-                      backgroundColor: AppColors.darkPill,
-                    ),
+                  InviteShareService.shareVideo(
+                    widget.video.title,
+                    creatorName: widget.video.creatorName,
                   );
                 },
               ),

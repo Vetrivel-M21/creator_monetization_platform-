@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
+import '../../../data/services/invite_share_service.dart';
 import '../library/library_screen.dart';
 import '../studio/studio_screen.dart';
 import '../earnings/earnings_screen.dart';
@@ -811,6 +812,13 @@ class ProfileScreen extends StatelessWidget {
                             MaterialPageRoute(builder: (_) => const LibraryScreen()),
                           );
                         },
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _buildListTile(
+                        icon: Icons.share_rounded,
+                        title: 'Invite Friends & Creators',
+                        subtitle: 'Share Aura Entertainment on Google Play',
+                        onTap: () => InviteShareService.shareAppInvite(),
                       ),
                       const Divider(height: 1, indent: 56),
                       _buildListTile(

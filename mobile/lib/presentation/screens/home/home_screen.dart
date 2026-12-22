@@ -4,6 +4,7 @@ import '../../../data/models/category_model.dart';
 import '../../../data/models/video_model.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
+import '../../../data/services/invite_share_service.dart';
 import '../../../data/services/notification_store.dart';
 import '../../widgets/video_card.dart';
 import '../../widgets/auth_sheet.dart';
@@ -138,6 +139,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               actions: [
+                IconButton(
+                  icon: const Icon(Icons.person_add_outlined, color: AppColors.textPrimary, size: 22),
+                  tooltip: 'Invite Friends',
+                  onPressed: () => InviteShareService.shareAppInvite(),
+                ),
                 IconButton(
                   icon: const Icon(Icons.search_rounded, color: AppColors.textPrimary, size: 22),
                   tooltip: 'Search Videos',

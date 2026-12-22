@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/models/video_model.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
+import '../../../data/services/invite_share_service.dart';
 import '../../../data/services/library_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
@@ -1082,13 +1083,10 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
           IconButton(
             icon: const Icon(Icons.share_outlined, size: 20),
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: _currentVideo.videoUrl));
               _api.shareVideo(_currentVideo.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Video link copied to clipboard!'),
-                  backgroundColor: AppColors.primary,
-                ),
+              InviteShareService.shareVideo(
+                _currentVideo.title,
+                creatorName: _currentVideo.creatorName,
               );
             },
           ),
