@@ -117,6 +117,7 @@ class AuthService extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+    _lastAuthError = result?['error'] as String?;
     return false;
   }
 
@@ -163,7 +164,24 @@ class AuthService extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+    _lastAuthError = result?['error'] as String?;
     return false;
+  }
+
+  Future<Map<String, dynamic>?> forgotPassword(String email) async {
+    return _apiService.forgotPassword(email);
+  }
+
+  Future<Map<String, dynamic>?> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    return _apiService.resetPassword(
+      email: email,
+      code: code,
+      newPassword: newPassword,
+    );
   }
 
   /// Real Google Sign-In via official google_sign_in package
@@ -225,6 +243,7 @@ class AuthService extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+    _lastAuthError = result?['error'] as String?;
     return false;
   }
 

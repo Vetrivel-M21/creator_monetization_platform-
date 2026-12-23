@@ -270,6 +270,13 @@ class ApiService {
           final user = UserModel.fromJson(data['user'], token: data['token']);
           return {'token': data['token'], 'user': user};
         }
+      } else {
+        try {
+          final errData = jsonDecode(res.body);
+          if (errData is Map && errData['error'] != null) {
+            return {'error': errData['error'].toString()};
+          }
+        } catch (_) {}
       }
     } catch (_) {}
     return null;
@@ -362,9 +369,66 @@ class ApiService {
           final user = UserModel.fromJson(data['user'], token: data['token']);
           return {'token': data['token'], 'user': user};
         }
+      } else {
+        try {
+          final errData = jsonDecode(res.body);
+          if (errData is Map && errData['error'] != null) {
+            return {'error': errData['error'].toString()};
+          }
+        } catch (_) {}
       }
     } catch (_) {}
     return null;
+  }
+
+  Future<Map<String, dynamic>?> forgotPassword(String email) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/forgot-password'),
+            headers: _headers(),
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(ApiConstants.requestTimeout);
+
+      final data = jsonDecode(res.body);
+      if (data is Map<String, dynamic>) {
+        if (res.statusCode == 200) {
+          return {'status': 'success', ...data};
+        }
+        return {'error': data['error']?.toString() ?? 'Failed to send reset code'};
+      }
+    } catch (_) {}
+    return {'error': 'Network error. Please try again.'};
+  }
+
+  Future<Map<String, dynamic>?> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/reset-password'),
+            headers: _headers(),
+            body: jsonEncode({
+              'email': email.trim().toLowerCase(),
+              'code': code.trim(),
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(ApiConstants.requestTimeout);
+
+      final data = jsonDecode(res.body);
+      if (data is Map<String, dynamic>) {
+        if (res.statusCode == 200) {
+          return {'status': 'success', ...data};
+        }
+        return {'error': data['error']?.toString() ?? 'Failed to reset password'};
+      }
+    } catch (_) {}
+    return {'error': 'Network error. Please try again.'};
   }
 
   Future<Map<String, dynamic>?> googleLogin({
@@ -395,6 +459,13 @@ class ApiService {
           final user = UserModel.fromJson(data['user'], token: data['token']);
           return {'token': data['token'], 'user': user};
         }
+      } else {
+        try {
+          final errData = jsonDecode(res.body);
+          if (errData is Map && errData['error'] != null) {
+            return {'error': errData['error'].toString()};
+          }
+        } catch (_) {}
       }
     } catch (_) {}
     return null;

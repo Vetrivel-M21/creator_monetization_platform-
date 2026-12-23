@@ -60,8 +60,10 @@ type OTPRecord struct {
 }
 
 var (
-	otpMutex sync.RWMutex
-	otpStore = make(map[string]OTPRecord)
+	otpMutex           sync.RWMutex
+	otpStore           = make(map[string]OTPRecord)
+	passwordResetMutex sync.RWMutex
+	passwordResetStore = make(map[string]OTPRecord)
 )
 
 func SendEmailOTP(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +111,111 @@ func SendEmailOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonResponse(w, http.StatusOK, resp)
+}
+
+func ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
+		http.Error(w, `{"error":"a valid email address is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	var userID string
+	err := database.DB.QueryRowContext(r.Context(), `
+		SELECT id FROM users WHERE LOWER(TRIM(email)) = ?
+	`, email).Scan(&userID)
+	if err == nil && userID != "" {
+		code := generateNumericOTP()
+		passwordResetMutex.Lock()
+		passwordResetStore[email] = OTPRecord{
+			Code:      code,
+			ExpiresAt: time.Now().Add(15 * time.Minute),
+			Verified:  false,
+		}
+		passwordResetMutex.Unlock()
+
+		logger.LogAction(userID, "password_reset_requested", email, "Password reset code dispatched")
+		go func(targetEmail, targetCode string) {
+			if sendErr := emailService.SendVerificationOTP(targetEmail, targetCode); sendErr != nil {
+				logger.LogAction("system", "password_reset_email_error", targetEmail, sendErr.Error())
+			}
+		}(email, code)
+	}
+
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"status":  "success",
+		"message": "If an account exists for that email, a 6-digit reset code has been sent.",
+		"email":   email,
+	})
+}
+
+func ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	code := strings.TrimSpace(req.Code)
+	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
+		http.Error(w, `{"error":"a valid email address is required"}`, http.StatusBadRequest)
+		return
+	}
+	if len(code) != 6 {
+		http.Error(w, `{"error":"6-digit reset code is required"}`, http.StatusBadRequest)
+		return
+	}
+	if len(req.NewPassword) < 6 {
+		http.Error(w, `{"error":"password must be at least 6 characters"}`, http.StatusBadRequest)
+		return
+	}
+
+	passwordResetMutex.RLock()
+	rec, ok := passwordResetStore[email]
+	passwordResetMutex.RUnlock()
+	if !ok || time.Now().After(rec.ExpiresAt) || rec.Code != code {
+		http.Error(w, `{"error":"invalid or expired reset code"}`, http.StatusUnauthorized)
+		return
+	}
+
+	hashed, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(w, `{"error":"failed to update password"}`, http.StatusInternalServerError)
+		return
+	}
+
+	res, err := database.DB.ExecContext(r.Context(), `
+		UPDATE users SET password_hash = ?, updated_at = ? WHERE LOWER(TRIM(email)) = ?
+	`, string(hashed), time.Now(), email)
+	if err != nil {
+		http.Error(w, `{"error":"failed to update password"}`, http.StatusInternalServerError)
+		return
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		http.Error(w, `{"error":"account not found"}`, http.StatusNotFound)
+		return
+	}
+
+	passwordResetMutex.Lock()
+	delete(passwordResetStore, email)
+	passwordResetMutex.Unlock()
+
+	logger.LogAction("system", "password_reset_success", email, "Password updated via email reset code")
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"status":  "success",
+		"message": "Password updated successfully. You can now sign in.",
+	})
 }
 
 func parseDBTime(v interface{}) time.Time {

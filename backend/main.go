@@ -113,6 +113,8 @@ func main() {
 		r.Post("/auth/register", handlers.Register)
 		r.Post("/auth/send-otp", handlers.SendEmailOTP)
 		r.Post("/auth/verify-otp", handlers.VerifyEmailOTP)
+		r.Post("/auth/forgot-password", handlers.ForgotPassword)
+		r.Post("/auth/reset-password", handlers.ResetPassword)
 		r.Post("/auth/google", handlers.GoogleLogin)
 		r.Post("/public/delete-account", handlers.PublicDeleteAccount)
 
