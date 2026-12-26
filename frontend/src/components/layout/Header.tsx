@@ -58,7 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right Action Controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Creator Partner Status Chip (Amounts kept inside Monetization) */}
         {user && (
           <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#E0EDFF] border border-[#BFDBFE] text-xs">
@@ -85,24 +85,25 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           onClick={onOpenUpload}
           className="btn-carmine-pill"
+          title="Upload Video"
         >
           <Upload size={14} strokeWidth={2.4} />
-          <span>Upload</span>
+          <span className="hidden sm:inline">Upload</span>
         </button>
 
         {user ? (
           <div className="relative">
             <button
               onClick={() => setShowProfileMenu((m) => !m)}
-              className="flex items-center gap-2.5 p-1 pl-1.5 pr-2.5 rounded-full bg-white hover:bg-[#F8FAFC] border border-[#DCE7F6] hover:border-[#BFDBFE] transition-all cursor-pointer shadow-sm"
+              className="flex items-center gap-1.5 sm:gap-2.5 p-1 pr-1.5 sm:pl-1.5 sm:pr-2.5 rounded-full bg-white hover:bg-[#F8FAFC] border border-[#DCE7F6] hover:border-[#BFDBFE] transition-all cursor-pointer shadow-sm"
             >
-              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-blue-100 to-blue-50 border border-blue-200 flex items-center justify-center font-bold text-xs text-[#2563EB]">
+              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-blue-100 to-blue-50 border border-blue-200 flex items-center justify-center font-bold text-xs text-[#2563EB] shrink-0">
                 {user.name ? user.name[0].toUpperCase() : 'U'}
               </div>
-              <span className="text-xs font-semibold text-[#0F172A] max-w-[110px] truncate">
+              <span className="hidden sm:inline text-xs font-semibold text-[#0F172A] max-w-[110px] truncate">
                 {user.name}
               </span>
-              <ChevronDown size={13} className="text-[#64748B]" />
+              <ChevronDown size={13} className="text-[#64748B] hidden sm:inline" />
             </button>
 
             {/* Profile Dropdown */}

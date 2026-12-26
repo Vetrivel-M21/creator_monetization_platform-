@@ -114,10 +114,15 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if thumbnailURL == "" {
-		thumbnailURL = r.FormValue("thumbnail_url")
+		thumbnailURL = strings.TrimSpace(r.FormValue("thumbnail_url"))
 	}
+	// If creator did not supply a custom thumbnail, extract the video's frame via FFmpeg.
 	if thumbnailURL == "" {
-		thumbnailURL = fmt.Sprintf("https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1280&q=80")
+		autoThumbFilename := videoID + ".jpg"
+		autoThumbPath := filepath.Join("data", "thumbnails", autoThumbFilename)
+		if err := transcode.ExtractThumbnailFrame(r.Context(), masterLocalPath, autoThumbPath); err == nil {
+			thumbnailURL = "/thumbnails/" + autoThumbFilename
+		}
 	}
 
 	// Probe video duration (default fallback 2.0 min)

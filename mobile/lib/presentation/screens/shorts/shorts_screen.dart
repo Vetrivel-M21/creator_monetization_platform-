@@ -7,6 +7,7 @@ import '../../../data/models/video_model.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
 import '../../../data/services/invite_share_service.dart';
+import '../../../data/services/library_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
 import '../../widgets/report_block_sheet.dart';
@@ -32,6 +33,16 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
   final Set<int> _loadingIndices = {};
   final Set<int> _failedIndices = {};
   final Set<int> _processingIndices = {};
+  final Set<int> _ticketRetriedIndices = {};
+
+  Map<String, String> _buildAuthHeaders() {
+    final auth = AuthService.instance;
+    final token = auth.token;
+    if (auth.isLoggedIn && token != null && token.isNotEmpty) {
+      return {'Authorization': 'Bearer $token'};
+    }
+    return const {};
+  }
 
   // Global sound state
   bool _isMuted = false;
@@ -103,16 +114,28 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
     _loadingIndices.clear();
     _failedIndices.clear();
     _processingIndices.clear();
+    _ticketRetriedIndices.clear();
     super.dispose();
   }
 
   Future<void> _loadShorts() async {
     setState(() => _isLoading = true);
     final shorts = await _api.fetchShorts();
+    Set<String> subIds = {};
+    final auth = AuthService.instance;
+    if (auth.isLoggedIn && auth.token != null) {
+      final subs = await _api.fetchSubscriptions(auth.token!);
+      subIds = subs['creator_ids'] as Set<String>? ?? <String>{};
+    }
     final filtered = shorts
         .where((v) =>
-            !AuthService.instance.isCreatorBlocked(v.creatorId) &&
-            !AuthService.instance.isCreatorBlocked(v.creatorName))
+            !auth.isCreatorBlocked(v.creatorId) &&
+            !auth.isCreatorBlocked(v.creatorName))
+        .map((v) => v.copyWith(
+              isSubscribed: subIds.contains(v.creatorId),
+              isSaved: LibraryService.instance.isSaved(v.id),
+              isLiked: LibraryService.instance.isLiked(v.id),
+            ))
         .toList();
     if (mounted) {
       setState(() {
@@ -128,12 +151,14 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
     }
   }
 
-  Future<List<String>> _getCandidateUrls(VideoModel video) async {
+  Future<List<String>> _getCandidateUrls(VideoModel video, int index) async {
     final auth = AuthService.instance;
     final candidates = <String>[];
 
-    // 1. If logged in, try playback ticket first
-    if (auth.isLoggedIn) {
+    // 1. Non-approved previews require a playback ticket first.
+    //    Approved shorts skip this blocking RTT for instant swipe playback.
+    if (!video.isApproved) {
+      _ticketRetriedIndices.add(index);
       try {
         final ticket = await _api.fetchPlaybackTicket(video.id, token: auth.token);
         if (ticket != null) {
@@ -161,6 +186,20 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
       }
     }
 
+    // 4. Fallback ticket if no direct URLs exist on the model
+    if (candidates.isEmpty && !_ticketRetriedIndices.contains(index)) {
+      _ticketRetriedIndices.add(index);
+      try {
+        final ticket = await _api.fetchPlaybackTicket(video.id, token: auth.token);
+        if (ticket != null) {
+          final ticketHls = ticket['hls_url']?.toString();
+          if (ticketHls != null && ticketHls.isNotEmpty) {
+            candidates.add(ApiConstants.toAbsoluteUrl(ticketHls));
+          }
+        }
+      } catch (_) {}
+    }
+
     return candidates;
   }
 
@@ -183,7 +222,7 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
     _loadingIndices.add(index);
 
     final video = _shorts[index];
-    final candidates = await _getCandidateUrls(video);
+    final candidates = await _getCandidateUrls(video, index);
 
     if (candidates.isEmpty) {
       _loadingIndices.remove(index);
@@ -209,6 +248,51 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
     required bool autoPlay,
   }) {
     if (candidateIdx >= candidates.length) {
+      if (!_ticketRetriedIndices.contains(index)) {
+        _ticketRetriedIndices.add(index);
+        final auth = AuthService.instance;
+        final video = _shorts[index];
+        _api.fetchPlaybackTicket(video.id, token: auth.token).then((ticket) {
+          if (!mounted) {
+            _loadingIndices.remove(index);
+            return;
+          }
+          final ticketHls = ticket?['hls_url']?.toString();
+          if (ticketHls != null && ticketHls.isNotEmpty) {
+            final absTicket = ApiConstants.toAbsoluteUrl(ticketHls);
+            if (!candidates.contains(absTicket)) {
+              _tryInitializeControllerCandidates(
+                index,
+                [...candidates, absTicket],
+                candidates.length,
+                autoPlay: autoPlay,
+              );
+              return;
+            }
+          }
+          _loadingIndices.remove(index);
+          setState(() {
+            if (video.isTranscodeProcessing) {
+              _processingIndices.add(index);
+            } else {
+              _failedIndices.add(index);
+            }
+          });
+        }).catchError((_) {
+          _loadingIndices.remove(index);
+          if (mounted) {
+            setState(() {
+              if (video.isTranscodeProcessing) {
+                _processingIndices.add(index);
+              } else {
+                _failedIndices.add(index);
+              }
+            });
+          }
+        });
+        return;
+      }
+
       _loadingIndices.remove(index);
       if (mounted) {
         setState(() {
@@ -224,7 +308,11 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
 
     final targetUrl = candidates[candidateIdx];
     final uri = Uri.parse(targetUrl);
-    final controller = VideoPlayerController.networkUrl(uri);
+    final controller = VideoPlayerController.networkUrl(
+      uri,
+      httpHeaders: _buildAuthHeaders(),
+      formatHint: targetUrl.contains('.m3u8') ? VideoFormat.hls : VideoFormat.other,
+    );
 
     controller.initialize().then((_) {
       _loadingIndices.remove(index);
@@ -245,12 +333,6 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
 
       controller.setLooping(true);
       controller.setVolume(_isMuted ? 0.0 : 1.0);
-
-      controller.addListener(() {
-        if (mounted && index == _currentIndex && !_isScrubbing) {
-          setState(() {});
-        }
-      });
 
       if (autoPlay && index == _currentIndex && widget.isActive) {
         controller.play();
@@ -305,6 +387,7 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
       _loadingIndices.remove(key);
       _failedIndices.remove(key);
       _processingIndices.remove(key);
+      _ticketRetriedIndices.remove(key);
     }
 
     // Record public view
@@ -387,20 +470,46 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
       if (!loggedIn) return;
     }
 
-    final newSubscribed = !video.isSubscribed;
+    if (video.creatorId.isEmpty) return;
+    final previous = video.isSubscribed;
+    final newSubscribed = !previous;
     setState(() {
       _shorts[index] = video.copyWith(isSubscribed: newSubscribed);
     });
 
-    if (mounted) {
+    final res = await _api.toggleSubscribe(
+      video.creatorId,
+      unsubscribe: !newSubscribed,
+      token: auth.token,
+    );
+
+    if (!mounted) return;
+    if (res == null || res.containsKey('error')) {
+      setState(() {
+        _shorts[index] = _shorts[index].copyWith(isSubscribed: previous);
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(newSubscribed ? 'Subscribed to ${video.creatorName}' : 'Unsubscribed'),
-          backgroundColor: AppColors.primary,
+          content: Text(res?['error']?.toString() ?? 'Could not update subscription.'),
+          backgroundColor: Colors.redAccent,
           duration: const Duration(seconds: 2),
         ),
       );
+      return;
     }
+
+    final confirmed = res['subscribed'] == true;
+    setState(() {
+      _shorts[index] = _shorts[index].copyWith(isSubscribed: confirmed);
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(confirmed ? 'Subscribed to ${video.creatorName}' : 'Unsubscribed'),
+        backgroundColor: AppColors.primary,
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _onDoubleTap(TapDownDetails details, int index) {
@@ -566,6 +675,7 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                             onPressed: () {
                               _failedIndices.remove(index);
                               _processingIndices.remove(index);
+                              _ticketRetriedIndices.remove(index);
                               _initControllerForIndex(index, autoPlay: index == _currentIndex);
                             },
                             icon: const Icon(Icons.refresh_rounded, size: 14),
@@ -609,6 +719,7 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                           ElevatedButton.icon(
                             onPressed: () {
                               _failedIndices.remove(index);
+                              _ticketRetriedIndices.remove(index);
                               _initControllerForIndex(index, autoPlay: index == _currentIndex);
                             },
                             icon: const Icon(Icons.refresh_rounded, size: 14),
@@ -642,13 +753,19 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                     ],
                   ),
 
-                // Buffering Indicator
-                if (isInitialized && controller.value.isBuffering)
-                  const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.primary,
-                      strokeWidth: 2.5,
-                    ),
+                // Buffering Indicator (localized rebuild via ValueListenableBuilder)
+                if (isInitialized)
+                  ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) {
+                      if (!value.isBuffering) return const SizedBox.shrink();
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.primary,
+                          strokeWidth: 2.5,
+                        ),
+                      );
+                    },
                   ),
 
                 // Gradient Vignette for UI readability
@@ -760,7 +877,19 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                       _buildFloatingAction(
                         icon: Icons.chat_bubble_outline_rounded,
                         label: '${video.commentsCount}',
-                        onTap: () => CommentsSheet.show(context, video.id),
+                        onTap: () => CommentsSheet.show(
+                          context,
+                          video.id,
+                          onCommentPosted: () {
+                            if (mounted) {
+                              setState(() {
+                                _shorts[index] = _shorts[index].copyWith(
+                                  commentsCount: _shorts[index].commentsCount + 1,
+                                );
+                              });
+                            }
+                          },
+                        ),
                       ),
                       const SizedBox(height: 18),
 
@@ -783,14 +912,16 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                         icon: video.isSaved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                         iconColor: video.isSaved ? AppColors.primaryLight : Colors.white,
                         label: 'Save',
-                        onTap: () {
+                        onTap: () async {
+                          final savedNow = await LibraryService.instance.toggleSave(video);
+                          if (!mounted) return;
                           setState(() {
-                            _shorts[index] = video.copyWith(isSaved: !video.isSaved);
+                            _shorts[index] = video.copyWith(isSaved: savedNow);
                           });
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                _shorts[index].isSaved ? 'Saved to library' : 'Removed from library',
+                                savedNow ? 'Saved to library' : 'Removed from library',
                               ),
                               duration: const Duration(seconds: 1),
                             ),
@@ -938,75 +1069,90 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
-                      final pos = isInitialized ? controller.value.position : Duration.zero;
                       final fallbackSecs = (video.durationMinutes > 0)
                           ? (video.durationMinutes * 60).round()
                           : 60;
-                      final dur = isInitialized && controller.value.duration.inMilliseconds > 0
-                          ? controller.value.duration
-                          : Duration(seconds: fallbackSecs);
+                      final fallbackDur = Duration(seconds: fallbackSecs);
 
-                      final currentFraction = _isScrubbing
-                          ? _scrubProgress
-                          : (dur.inMilliseconds > 0 ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0) : 0.0);
+                      Widget buildScrubber(Duration pos, Duration dur) {
+                        final currentFraction = _isScrubbing
+                            ? _scrubProgress
+                            : (dur.inMilliseconds > 0
+                                ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+                                : 0.0);
 
-                      final currentTimeFormatted = _isScrubbing
-                          ? _formatDuration(dur * _scrubProgress)
-                          : _formatDuration(pos);
-                      final totalTimeFormatted = _formatDuration(dur);
+                        final currentTimeFormatted = _isScrubbing
+                            ? _formatDuration(dur * _scrubProgress)
+                            : _formatDuration(pos);
+                        final totalTimeFormatted = _formatDuration(dur);
 
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragStart: (details) => _onScrubStart(details.localPosition.dx, width),
-                        onHorizontalDragUpdate: (details) => _onScrubUpdate(details.localPosition.dx, width),
-                        onHorizontalDragEnd: (_) => _onScrubEnd(),
-                        onTapDown: (details) => _onScrubStart(details.localPosition.dx, width),
-                        onTapUp: (_) => _onScrubEnd(),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Scrubber Floating Time Tooltip
-                            if (_isScrubbing)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 6),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.white24, width: 0.8),
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onHorizontalDragStart: (details) => _onScrubStart(details.localPosition.dx, width),
+                          onHorizontalDragUpdate: (details) => _onScrubUpdate(details.localPosition.dx, width),
+                          onHorizontalDragEnd: (_) => _onScrubEnd(),
+                          onTapDown: (details) => _onScrubStart(details.localPosition.dx, width),
+                          onTapUp: (_) => _onScrubEnd(),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Scrubber Floating Time Tooltip
+                              if (_isScrubbing)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black87,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: Colors.white24, width: 0.8),
+                                  ),
+                                  child: Text(
+                                    '$currentTimeFormatted / $totalTimeFormatted',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
-                                child: Text(
-                                  '$currentTimeFormatted / $totalTimeFormatted',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+
+                              // Hairline Progress Track (2.5px idle, 5px scrubbing)
+                              SizedBox(
+                                height: 12, // Hit area
+                                child: Center(
+                                  child: Stack(
+                                    children: [
+                                      Container(
+                                        height: _isScrubbing ? 5 : 2.5,
+                                        width: width,
+                                        color: Colors.white24,
+                                      ),
+                                      Container(
+                                        height: _isScrubbing ? 5 : 2.5,
+                                        width: width * currentFraction,
+                                        color: _isScrubbing ? AppColors.primaryLight : Colors.white,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
+                            ],
+                          ),
+                        );
+                      }
 
-                            // Hairline Progress Track (3px idle, 6px scrubbing)
-                            SizedBox(
-                              height: 12, // Hit area
-                              child: Center(
-                                child: Stack(
-                                  children: [
-                                    Container(
-                                      height: _isScrubbing ? 5 : 2.5,
-                                      width: width,
-                                      color: Colors.white24,
-                                    ),
-                                    Container(
-                                      height: _isScrubbing ? 5 : 2.5,
-                                      width: width * currentFraction,
-                                      color: _isScrubbing ? AppColors.primaryLight : Colors.white,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      if (!isInitialized) {
+                        return buildScrubber(Duration.zero, fallbackDur);
+                      }
+
+                      return ValueListenableBuilder<VideoPlayerValue>(
+                        valueListenable: controller,
+                        builder: (context, value, _) {
+                          final dur = value.duration.inMilliseconds > 0
+                              ? value.duration
+                              : fallbackDur;
+                          return buildScrubber(value.position, dur);
+                        },
                       );
                     },
                   ),

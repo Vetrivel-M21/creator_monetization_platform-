@@ -110,6 +110,19 @@ func (s *TranscoderService) ExecuteJob(ctx context.Context, videoID string) erro
 		return fmt.Errorf("creating HLS output directory: %w", err)
 	}
 
+	// 4.5 Ensure video has a real thumbnail frame if creator didn't upload one
+	var existingThumb string
+	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(thumbnail_url, '') FROM videos WHERE id = ?", videoID).Scan(&existingThumb)
+	if strings.TrimSpace(existingThumb) == "" {
+		autoThumbFilename := videoID + ".jpg"
+		autoThumbPath := filepath.Join(s.baseDir, "thumbnails", autoThumbFilename)
+		if thumbErr := ExtractThumbnailFrame(ctx, masterPath, autoThumbPath); thumbErr == nil {
+			_, _ = database.DB.ExecContext(ctx, "UPDATE videos SET thumbnail_url = ?, updated_at = ? WHERE id = ?", "/thumbnails/"+autoThumbFilename, time.Now(), videoID)
+		} else {
+			log.Printf("[Transcoder] Thumbnail extraction warning for %s: %v", videoID, thumbErr)
+		}
+	}
+
 	// 5. Execute FFmpeg
 	ffmpegBin := GetFFmpegPath()
 	ffmpegArgs := BuildFFmpegHLSCommand(masterPath, outputDir, meta, rungs)

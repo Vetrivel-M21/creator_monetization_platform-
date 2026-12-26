@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Bookmark, Heart, History, Clock, Compass, Play, Film } from 'lucide-react';
+import { Bookmark, Heart, History, Clock, Compass, Play } from 'lucide-react';
 import type { Video } from '../types';
 import { formatDuration } from '../utils/formatters';
-import { toAbsoluteMediaUrl } from '../utils/thumbnail';
+import { VideoThumbnail } from '../components/common/VideoThumbnail';
 
 interface LibraryViewProps {
   savedVideos: Video[];
   likedVideos: Video[];
+  historyVideos?: Video[];
   onSelectVideo: (video: Video) => void;
   onClearHistory?: () => void;
   onNavigateTab?: (tab: string) => void;
@@ -15,13 +16,14 @@ interface LibraryViewProps {
 export const LibraryView: React.FC<LibraryViewProps> = ({
   savedVideos,
   likedVideos,
+  historyVideos = [],
   onSelectVideo,
   onNavigateTab,
 }) => {
   const [activeTab, setActiveTab] = useState<'saved' | 'liked' | 'history'>('saved');
 
   const displayVideos =
-    activeTab === 'saved' ? savedVideos : activeTab === 'liked' ? likedVideos : [];
+    activeTab === 'saved' ? savedVideos : activeTab === 'liked' ? likedVideos : historyVideos;
 
   return (
     <div className="flex flex-col gap-6 pb-24 max-w-7xl mx-auto animate-fade-in">
@@ -43,11 +45,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       {/* Standalone Full-Width Sub-tabs Navigation */}
-      <div className="flex items-center gap-6 sm:gap-8 border-b border-[#DCE7F6] pb-px">
+      <div className="flex items-center gap-5 sm:gap-8 border-b border-[#DCE7F6] pb-px overflow-x-auto scrollbar-none">
         {[
           { id: 'saved' as const, label: 'Saved Bookmarks', count: savedVideos.length, icon: Bookmark },
           { id: 'liked' as const, label: 'Liked Videos', count: likedVideos.length, icon: Heart },
-          { id: 'history' as const, label: 'Watch History', count: 0, icon: History },
+          { id: 'history' as const, label: 'Watch History', count: historyVideos.length, icon: History },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -123,21 +125,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               >
                 {/* Clean Thumbnail - Duration pill only pinned to bottom-right */}
                 <div className="relative aspect-video bg-[#E0EDFF]/30 overflow-hidden">
-                  {toAbsoluteMediaUrl(video.thumbnailUrl || video.thumbnail_url) ? (
-                    <img
-                      src={toAbsoluteMediaUrl(video.thumbnailUrl || video.thumbnail_url)}
-                      alt={video.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[#64748B] bg-slate-50">
-                      <Film size={26} className="text-[#94A3B8]" />
-                      <span className="text-[11px] font-medium text-[#94A3B8] mt-1">AURA Media</span>
-                    </div>
-                  )}
+                  <VideoThumbnail
+                    video={video}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  />
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <div className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
                       <Play size={20} className="fill-black ml-0.5" />

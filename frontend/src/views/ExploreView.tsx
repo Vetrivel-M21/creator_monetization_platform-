@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Eye, Clock, Flame, ArrowUpRight, TrendingUp, Compass, Film } from 'lucide-react';
+import { Play, Eye, Clock, Flame, ArrowUpRight, TrendingUp, Compass } from 'lucide-react';
 import type { Video, Category } from '../types';
 import { formatDuration } from '../utils/formatters';
 import { categoryService } from '../services/adminService';
-import { toAbsoluteMediaUrl } from '../utils/thumbnail';
+import { VideoThumbnail } from '../components/common/VideoThumbnail';
 
 interface ExploreViewProps {
   videos: Video[];
@@ -41,27 +41,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ videos, onSelectVideo,
   const upNextVideos = filteredVideos.slice(1, 4);
   const catalogVideos = featuredVideo ? filteredVideos.filter(v => v.id !== featuredVideo.id) : filteredVideos;
 
-  const renderThumbnail = (v: Video, className = 'w-full h-full object-cover') => {
-    const src = toAbsoluteMediaUrl(v.thumbnailUrl || v.thumbnail_url);
-    if (!src) {
-      return (
-        <div className="w-full h-full bg-slate-900 flex items-center justify-center text-slate-500">
-          <Film size={24} className="opacity-40" />
-        </div>
-      );
-    }
-    return (
-      <img
-        src={src}
-        alt={v.title}
-        className={className}
-        onError={(e) => {
-          // Neutral fallback on image load failure
-          (e.target as HTMLElement).style.display = 'none';
-        }}
-      />
-    );
-  };
+  const renderThumbnail = (v: Video, className = 'w-full h-full object-cover') => (
+    <VideoThumbnail video={v} className={className} />
+  );
 
   return (
     <div className="flex flex-col gap-6 pb-24 max-w-7xl mx-auto">
@@ -124,7 +106,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ videos, onSelectVideo,
               {/* Hero Premiere Card */}
               <div
                 onClick={() => onSelectVideo(featuredVideo)}
-                className={`${upNextVideos.length > 0 ? 'lg:col-span-2' : 'w-full'} relative rounded-3xl overflow-hidden bg-slate-900 border border-[#DCE7F6] min-h-[380px] sm:min-h-[420px] flex flex-col justify-end p-6 sm:p-8 cursor-pointer group shadow-xl transition-all duration-300 hover:shadow-2xl`}
+                className={`${upNextVideos.length > 0 ? 'lg:col-span-2' : 'w-full'} relative rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 border border-[#DCE7F6] min-h-[290px] sm:min-h-[420px] flex flex-col justify-end p-5 sm:p-8 cursor-pointer group shadow-xl transition-all duration-300 hover:shadow-2xl`}
               >
                 {/* Background Media */}
                 <div className="absolute inset-0">

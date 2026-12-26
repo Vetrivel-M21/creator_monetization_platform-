@@ -198,6 +198,62 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>?> toggleSubscribe(
+    String creatorId, {
+    bool? unsubscribe,
+    String? token,
+  }) async {
+    try {
+      final body = unsubscribe == null
+          ? <String, dynamic>{}
+          : <String, dynamic>{'unsubscribe': unsubscribe};
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/creators/${Uri.encodeComponent(creatorId)}/subscribe'),
+            headers: _headers(token),
+            body: jsonEncode(body),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      final errData = jsonDecode(res.body);
+      if (errData is Map && errData['error'] != null) {
+        return {'error': errData['error'].toString()};
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>> fetchSubscriptions(String token) async {
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/subscriptions'),
+            headers: _headers(token),
+          )
+          .timeout(ApiConstants.requestTimeout);
+      _checkUnauthorized(res.statusCode, token);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final rawIds = (data['creator_ids'] as List?) ?? [];
+        final rawCreators = (data['creators'] as List?) ?? [];
+        final rawVideos = (data['videos'] as List?) ?? [];
+        return {
+          'creator_ids': rawIds.map((e) => e.toString()).toSet(),
+          'creators': rawCreators.cast<Map<String, dynamic>>(),
+          'videos': rawVideos.map((j) => VideoModel.fromJson(j as Map<String, dynamic>)).toList(),
+        };
+      }
+    } catch (_) {}
+    return {
+      'creator_ids': <String>{},
+      'creators': <Map<String, dynamic>>[],
+      'videos': <VideoModel>[],
+    };
+  }
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Comments
   // ─────────────────────────────────────────────────────────────────────────────

@@ -166,6 +166,8 @@ func main() {
 		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/view", handlers.ViewVideo)
 		r.Get("/videos/{id}/comments", handlers.ListComments)
 		r.With(middleware.RequireAuth, rl.Limit("comment", 20, time.Minute)).Post("/videos/{id}/comments", handlers.CreateComment)
+		r.With(middleware.RequireAuth, rl.Limit("engage", 60, time.Minute)).Post("/creators/{id}/subscribe", handlers.ToggleSubscribe)
+		r.With(middleware.RequireAuth).Get("/subscriptions", handlers.ListSubscriptions)
 
 		// Adaptive Bitrate HLS Playback Engine (approved-only for guests; owner/admin for pending)
 		r.With(middleware.OptionalAuth).Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)

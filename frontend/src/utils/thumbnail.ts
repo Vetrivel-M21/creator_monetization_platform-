@@ -1,13 +1,17 @@
-// TODO: Backend should generate video thumbnail frame at roughly 10% of the video length via ffmpeg transcode pipeline
-
 const API_HOST = 'https://entertainment.aurapictures.online';
 
 export function toAbsoluteMediaUrl(url: string | undefined | null): string {
   if (!url || url.trim() === '') return '';
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    return url.replace(/^http:\/\//, 'https://');
+  const trimmed = url.trim();
+  const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return isHttpsPage ? trimmed.replace(/^http:\/\//, 'https://') : trimmed;
   }
-  return API_HOST + (url.startsWith('/') ? url : '/' + url);
+  const base =
+    typeof window !== 'undefined' && window.location.hostname === 'localhost'
+      ? window.location.origin
+      : API_HOST;
+  return base + (trimmed.startsWith('/') ? trimmed : '/' + trimmed);
 }
 
 export function formatRelativeTime(dateString: string | undefined | null): string {

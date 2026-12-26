@@ -64,7 +64,23 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
   List<VideoQualityOption> _qualityOptions = [];
   VideoQualityOption? _selectedQuality;
   double _playbackSpeed = 1.0;
-  String _activeStreamUrl = '';
+  bool _didTryTicketFallback = false;
+
+  Map<String, String> _buildAuthHeaders() {
+    final auth = AuthService.instance;
+    final token = auth.token;
+    if (auth.isLoggedIn && token != null && token.isNotEmpty) {
+      return {'Authorization': 'Bearer $token'};
+    }
+    return const {};
+  }
+
+  Duration get _fallbackDuration {
+    final fallbackSecs = (_currentVideo.durationMinutes > 0)
+        ? (_currentVideo.durationMinutes * 60).round()
+        : 60;
+    return Duration(seconds: fallbackSecs);
+  }
 
   @override
   void initState() {
@@ -87,8 +103,21 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
 
     _initializePlayer();
     _loadRelatedVideos();
+    _syncSubscriptionState();
     _api.recordView(_currentVideo.id);
     _library.recordHistory(_currentVideo);
+  }
+
+  Future<void> _syncSubscriptionState() async {
+    final auth = AuthService.instance;
+    if (!auth.isLoggedIn || auth.token == null || _currentVideo.creatorId.isEmpty) return;
+    final subs = await _api.fetchSubscriptions(auth.token!);
+    final ids = subs['creator_ids'] as Set<String>? ?? <String>{};
+    if (mounted) {
+      setState(() {
+        _currentVideo = _currentVideo.copyWith(isSubscribed: ids.contains(_currentVideo.creatorId));
+      });
+    }
   }
 
   Future<void> _fetchVideoAndBootstrap(String vid) async {
@@ -144,13 +173,16 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
       _isProcessingTranscode = false;
       _qualityOptions = [];
       _selectedQuality = null;
+      _didTryTicketFallback = false;
     });
 
     final auth = AuthService.instance;
     final candidateUrls = <String>[];
 
-    // 1. Try playback ticket if logged in
-    if (auth.isLoggedIn) {
+    // 1. Non-approved previews require a playback ticket / authenticated URL first.
+    //    Approved videos skip this blocking RTT so playback starts immediately.
+    if (!_currentVideo.isApproved) {
+      _didTryTicketFallback = true;
       try {
         final ticket = await _api.fetchPlaybackTicket(_currentVideo.id, token: auth.token);
         if (ticket != null) {
@@ -178,7 +210,21 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
       }
     }
 
-    // 4. If no candidate URL exists at all:
+    // 4. If no direct candidate exists for an approved video, try fetching a ticket once.
+    if (candidateUrls.isEmpty && !_didTryTicketFallback) {
+      _didTryTicketFallback = true;
+      try {
+        final ticket = await _api.fetchPlaybackTicket(_currentVideo.id, token: auth.token);
+        if (ticket != null) {
+          final ticketHls = ticket['hls_url']?.toString();
+          if (ticketHls != null && ticketHls.isNotEmpty) {
+            candidateUrls.add(ApiConstants.toAbsoluteUrl(ticketHls));
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 5. If no candidate URL exists at all:
     if (candidateUrls.isEmpty) {
       if (mounted) {
         setState(() {
@@ -192,12 +238,48 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
       return;
     }
 
-    // 5. Try candidates sequentially with automatic failover
+    // 6. Try candidates sequentially with automatic failover
     _tryLoadCandidateUrls(candidateUrls, 0);
   }
 
   void _tryLoadCandidateUrls(List<String> urls, int index) {
     if (index >= urls.length) {
+      // Fallback for approved videos if direct URL fails (e.g., strict token mode enabled)
+      if (!_didTryTicketFallback) {
+        _didTryTicketFallback = true;
+        final auth = AuthService.instance;
+        _api.fetchPlaybackTicket(_currentVideo.id, token: auth.token).then((ticket) {
+          if (!mounted) return;
+          final ticketHls = ticket?['hls_url']?.toString();
+          if (ticketHls != null && ticketHls.isNotEmpty) {
+            final absTicket = ApiConstants.toAbsoluteUrl(ticketHls);
+            if (!urls.contains(absTicket)) {
+              _tryLoadCandidateUrls([...urls, absTicket], urls.length);
+              return;
+            }
+          }
+          setState(() {
+            _isPlayerInitialized = false;
+            if (_currentVideo.isTranscodeProcessing) {
+              _isProcessingTranscode = true;
+            } else {
+              _hasPlayerError = true;
+            }
+          });
+        }).catchError((_) {
+          if (!mounted) return;
+          setState(() {
+            _isPlayerInitialized = false;
+            if (_currentVideo.isTranscodeProcessing) {
+              _isProcessingTranscode = true;
+            } else {
+              _hasPlayerError = true;
+            }
+          });
+        });
+        return;
+      }
+
       if (mounted) {
         setState(() {
           _isPlayerInitialized = false;
@@ -215,34 +297,32 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
     final uri = Uri.parse(targetUrl);
     final controller = VideoPlayerController.networkUrl(
       uri,
+      httpHeaders: _buildAuthHeaders(),
       formatHint: targetUrl.contains('.m3u8') ? VideoFormat.hls : VideoFormat.other,
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
     _playerController = controller;
 
     controller.initialize().then((_) {
-      if (mounted) {
-        setState(() {
-          _isPlayerInitialized = true;
-          _hasPlayerError = false;
-          _isProcessingTranscode = false;
-          _activeStreamUrl = targetUrl;
-        });
-        controller.play();
-        _loadAvailableQualities(targetUrl);
+      if (!mounted || !identical(_playerController, controller)) {
+        controller.dispose();
+        return;
       }
+      setState(() {
+        _isPlayerInitialized = true;
+        _hasPlayerError = false;
+        _isProcessingTranscode = false;
+      });
+      controller.play();
+      _loadAvailableQualities(targetUrl);
     }).catchError((err) {
       debugPrint('[VideoDetail] Candidate $index failed ($targetUrl): $err');
-      _playerController?.dispose();
-      _playerController = null;
+      if (identical(_playerController, controller)) {
+        _playerController = null;
+      }
+      controller.dispose();
       if (mounted) {
         _tryLoadCandidateUrls(urls, index + 1);
-      }
-    });
-
-    controller.addListener(() {
-      if (mounted && _dragValue == null) {
-        setState(() {});
       }
     });
   }
@@ -260,7 +340,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
   Future<void> _loadAvailableQualities(String masterUrl) async {
     try {
       final uri = Uri.parse(masterUrl);
-      final res = await http.get(uri).timeout(const Duration(seconds: 4));
+      final res = await http
+          .get(uri, headers: _buildAuthHeaders())
+          .timeout(const Duration(seconds: 4));
       if (res.statusCode == 200 && res.body.contains('#EXTM3U')) {
         final lines = res.body.split('\n');
         final parsed = <VideoQualityOption>[];
@@ -385,6 +467,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
     try {
       final newController = VideoPlayerController.networkUrl(
         Uri.parse(option.url),
+        httpHeaders: _buildAuthHeaders(),
         formatHint: option.url.contains('.m3u8') ? VideoFormat.hls : VideoFormat.other,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
@@ -399,18 +482,11 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
         await newController.play();
       }
 
-      newController.addListener(() {
-        if (mounted && _dragValue == null) {
-          setState(() {});
-        }
-      });
-
       // 2. Seamlessly swap controllers without blank screen or flicker
       if (mounted) {
         setState(() {
           _playerController = newController;
           _selectedQuality = option;
-          _activeStreamUrl = option.url;
           _isPlayerInitialized = true;
           _hasPlayerError = false;
         });
@@ -752,24 +828,50 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
       if (!loggedIn) return;
     }
 
-    final newSubscribed = !_currentVideo.isSubscribed;
+    if (_currentVideo.creatorId.isEmpty) return;
+    final previous = _currentVideo.isSubscribed;
+    final newSubscribed = !previous;
     setState(() {
       _currentVideo = _currentVideo.copyWith(isSubscribed: newSubscribed);
     });
 
-    if (mounted) {
+    final res = await _api.toggleSubscribe(
+      _currentVideo.creatorId,
+      unsubscribe: !newSubscribed,
+      token: auth.token,
+    );
+
+    if (!mounted) return;
+    if (res == null || res.containsKey('error')) {
+      setState(() {
+        _currentVideo = _currentVideo.copyWith(isSubscribed: previous);
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            newSubscribed
-                ? 'Subscribed to ${_currentVideo.creatorName}'
-                : 'Unsubscribed from ${_currentVideo.creatorName}',
-          ),
-          backgroundColor: AppColors.primary,
+          content: Text(res?['error']?.toString() ?? 'Could not update subscription.'),
+          backgroundColor: Colors.redAccent,
           duration: const Duration(seconds: 2),
         ),
       );
+      return;
     }
+
+    final confirmed = res['subscribed'] == true;
+    setState(() {
+      _currentVideo = _currentVideo.copyWith(isSubscribed: confirmed);
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          confirmed
+              ? 'Subscribed to ${_currentVideo.creatorName}'
+              : 'Unsubscribed from ${_currentVideo.creatorName}',
+        ),
+        backgroundColor: AppColors.primary,
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   String _formatDuration(Duration d) {
@@ -778,14 +880,17 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _buildPlayer(Duration pos, Duration dur) {
+  Widget _buildPlayer() {
+    final controller = _playerController;
+    final fallbackDur = _fallbackDuration;
+
     return Container(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_isPlayerInitialized && _playerController != null)
-            VideoPlayer(_playerController!)
+          if (_isPlayerInitialized && controller != null)
+            VideoPlayer(controller)
           else
             Image.network(
               _currentVideo.thumbnailUrl,
@@ -861,9 +966,19 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                 ],
               ),
             )
-          else if (!_isPlayerInitialized || (_playerController != null && _playerController!.value.isBuffering))
+          else if (!_isPlayerInitialized || controller == null)
             const Center(
               child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2.5),
+            )
+          else
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                if (!value.isBuffering) return const SizedBox.shrink();
+                return const Center(
+                  child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2.5),
+                );
+              },
             ),
 
           // Tap Detector for Controls
@@ -887,13 +1002,20 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                     color: Colors.black54,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    _playerController != null && _playerController!.value.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 40,
-                  ),
+                  child: controller != null
+                      ? ValueListenableBuilder<VideoPlayerValue>(
+                          valueListenable: controller,
+                          builder: (context, value, _) => Icon(
+                            value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 40,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 40,
+                        ),
                 ),
               ),
             ),
@@ -971,77 +1093,18 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
               left: 12,
               right: 12,
               bottom: 6,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${_formatDuration(_dragValue != null ? dur * _dragValue! : pos)} / ${_formatDuration(dur)}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              _currentVideo.durationBucket.toUpperCase(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: _toggleFullscreen,
-                            child: Icon(
-                              _isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-                      activeTrackColor: AppColors.primaryLight,
-                      inactiveTrackColor: Colors.white30,
-                      thumbColor: AppColors.primary,
-                    ),
-                    child: Slider(
-                      value: _dragValue ?? (dur.inMilliseconds > 0 ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0) : 0.0),
-                      onChangeStart: (val) {
-                        setState(() => _dragValue = val);
+              child: controller != null && _isPlayerInitialized
+                  ? ValueListenableBuilder<VideoPlayerValue>(
+                      valueListenable: controller,
+                      builder: (context, value, _) {
+                        final pos = value.position;
+                        final dur = value.duration.inMilliseconds > 0
+                            ? value.duration
+                            : fallbackDur;
+                        return _buildProgressControls(pos, dur);
                       },
-                      onChanged: (val) {
-                        setState(() => _dragValue = val);
-                      },
-                      onChangeEnd: (val) {
-                        final target = dur * val;
-                        _playerController?.seekTo(target);
-                        setState(() => _dragValue = null);
-                      },
-                    ),
-                  ),
-                ],
-              ),
+                    )
+                  : _buildProgressControls(Duration.zero, fallbackDur),
             ),
           ],
         ],
@@ -1049,23 +1112,87 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
     );
   }
 
+  Widget _buildProgressControls(Duration pos, Duration dur) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '${_formatDuration(_dragValue != null ? dur * _dragValue! : pos)} / ${_formatDuration(dur)}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    _currentVideo.durationBucket.toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: _toggleFullscreen,
+                  child: Icon(
+                    _isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+            activeTrackColor: AppColors.primaryLight,
+            inactiveTrackColor: Colors.white30,
+            thumbColor: AppColors.primary,
+          ),
+          child: Slider(
+            value: _dragValue ?? (dur.inMilliseconds > 0 ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0) : 0.0),
+            onChangeStart: (val) {
+              setState(() => _dragValue = val);
+            },
+            onChanged: (val) {
+              setState(() => _dragValue = val);
+            },
+            onChangeEnd: (val) {
+              final target = dur * val;
+              _playerController?.seekTo(target);
+              setState(() => _dragValue = null);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pos = _isPlayerInitialized && _playerController != null
-        ? _playerController!.value.position
-        : Duration.zero;
-    final fallbackSecs = (_currentVideo.durationMinutes > 0)
-        ? (_currentVideo.durationMinutes * 60).round()
-        : 60;
-    final dur = _isPlayerInitialized && _playerController != null && _playerController!.value.duration.inMilliseconds > 0
-        ? _playerController!.value.duration
-        : Duration(seconds: fallbackSecs);
-
     if (_isFullscreen) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: SafeArea(
-          child: _buildPlayer(pos, dur),
+          child: _buildPlayer(),
         ),
       );
     }
@@ -1114,7 +1241,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
           SliverToBoxAdapter(
             child: AspectRatio(
               aspectRatio: 16 / 9,
-              child: _buildPlayer(pos, dur),
+              child: _buildPlayer(),
             ),
           ),
 
@@ -1214,7 +1341,19 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
 
                       // Comments Pill
                       InkWell(
-                        onTap: () => CommentsSheet.show(context, _currentVideo.id),
+                        onTap: () => CommentsSheet.show(
+                  context,
+                  _currentVideo.id,
+                  onCommentPosted: () {
+                    if (mounted) {
+                      setState(() {
+                        _currentVideo = _currentVideo.copyWith(
+                          commentsCount: _currentVideo.commentsCount + 1,
+                        );
+                      });
+                    }
+                  },
+                ),
                         borderRadius: BorderRadius.circular(20),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -1388,7 +1527,19 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
               color: AppColors.surface,
               padding: const EdgeInsets.all(16),
               child: InkWell(
-                onTap: () => CommentsSheet.show(context, _currentVideo.id),
+                onTap: () => CommentsSheet.show(
+                  context,
+                  _currentVideo.id,
+                  onCommentPosted: () {
+                    if (mounted) {
+                      setState(() {
+                        _currentVideo = _currentVideo.copyWith(
+                          commentsCount: _currentVideo.commentsCount + 1,
+                        );
+                      });
+                    }
+                  },
+                ),
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   padding: const EdgeInsets.all(12),

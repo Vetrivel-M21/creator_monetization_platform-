@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import type { Video, ReelComment } from '../../types';
 import { formatDuration } from '../../utils/formatters';
+import { toAbsoluteMediaUrl } from '../../utils/thumbnail';
+import { getAuthToken } from '../../services/api';
 
 interface ReelPlayerCardProps {
   video: Video;
@@ -27,11 +29,12 @@ interface ReelPlayerCardProps {
   commentsCount: number;
   sharesCount: number;
   creatorName: string;
+  creatorSubKey: string;
   heartBurstIdx: number | null;
   onLike: (videoId: string, index?: number) => void;
   onBookmark: (videoId: string) => void;
   onShare: (videoId: string) => void;
-  onSubscribe: (creatorName: string) => void;
+  onSubscribe: (creatorId: string, creatorLabel?: string) => void;
   onOpenComments: (videoId: string) => void;
   onWatchTick: (videoId: string) => void;
 }
@@ -46,6 +49,7 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
   commentsCount,
   sharesCount,
   creatorName,
+  creatorSubKey,
   heartBurstIdx,
   onLike,
   onBookmark,
@@ -54,11 +58,14 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
   onOpenComments,
   onWatchTick,
 }) => {
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
-  const [, setIsPlaying] = useState(true);
+  const [, setIsPlaying] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
+  const isVisibleRef = useRef(false);
   const [isMuted, setIsMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -67,16 +74,49 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
 
   const lastClickRef = useRef<number>(0);
 
-  // HLS.js initialisation for Reels — fixes Chrome/Firefox where native <video>
-  // cannot play .m3u8 HLS streams without the hls.js MSE layer.
+  // Only play the reel currently visible in the viewport (prevents all reels playing simultaneously)
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      isVisibleRef.current = idx === 0;
+      setIsVisible(idx === 0);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        isVisibleRef.current = visible;
+        setIsVisible(visible);
+      },
+      { threshold: 0.6 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [idx]);
 
-    const rawSrc = video.dataset.hlsSrc || '';
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (isVisible) {
+      v.play().then(() => setIsPlaying(true)).catch(() => {
+        v.muted = true;
+        setIsMuted(true);
+        v.play().then(() => setIsPlaying(true)).catch(() => {});
+      });
+    } else {
+      v.pause();
+      setIsPlaying(false);
+    }
+  }, [isVisible]);
+
+  // HLS.js initialisation for Reels
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
+    const rawSrc = toAbsoluteMediaUrl(videoEl.dataset.hlsSrc || '');
     if (!rawSrc) return;
 
-    // Destroy any previous instance
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
@@ -86,43 +126,51 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
 
     if (isHlsUrl && Hls.isSupported()) {
       const hls = new Hls({
-        maxBufferLength: 10,       // Keep buffer small for quick reel skipping
+        maxBufferLength: 10,
         maxMaxBufferLength: 20,
         backBufferLength: 5,
         enableWorker: true,
-        startLevel: -1,            // ABR from first request
+        startLevel: -1,
         lowLatencyMode: false,
         xhrSetup: (xhr, url) => {
-          if (window.location.protocol === 'https:' && url.startsWith('http://')) {
-            xhr.open('GET', url.replace('http://', 'https://'), true);
+          const token = getAuthToken();
+          if (token && (url.includes('/api/playback/') || url.includes('/playback/'))) {
+            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
           }
         },
       });
       hlsRef.current = hls;
       hls.loadSource(rawSrc);
-      hls.attachMedia(video);
+      hls.attachMedia(videoEl);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(() => {
-          // Autoplay blocked — stay muted and retry
-          video.muted = true;
-          video.play().catch(() => {});
-        });
+        if (isVisibleRef.current) {
+          videoEl.play().catch(() => {
+            videoEl.muted = true;
+            setIsMuted(true);
+            videoEl.play().catch(() => {});
+          });
+        }
       });
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (data.fatal) {
-          // Fallback: try native src assignment (works on Safari)
           hls.destroy();
           hlsRef.current = null;
-          video.src = rawSrc;
-          video.load();
-          video.play().catch(() => {});
+          const fallbackMp4 = rawSrc.includes('master.m3u8')
+            ? rawSrc.replace('master.m3u8', 'master.mp4')
+            : rawSrc;
+          videoEl.src = fallbackMp4;
+          videoEl.load();
+          if (isVisibleRef.current) {
+            videoEl.play().catch(() => {});
+          }
         }
       });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl') || !isHlsUrl) {
-      // Safari native HLS or plain MP4
-      video.src = rawSrc;
-      video.load();
-      video.play().catch(() => {});
+    } else if (videoEl.canPlayType('application/vnd.apple.mpegurl') || !isHlsUrl) {
+      videoEl.src = rawSrc;
+      videoEl.load();
+      if (isVisibleRef.current) {
+        videoEl.play().catch(() => {});
+      }
     }
 
     return () => {
@@ -259,15 +307,16 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
   const videoSrc = video.hls_url || video.hlsUrl || video.video_url || video.videoUrl || '';
 
   return (
-    <div className="snap-reel-item relative h-[calc(100vh-140px)] min-h-[580px] max-h-[760px] rounded-3xl overflow-hidden bg-black border border-[#DCE7F6] shadow-[0_20px_50px_rgba(220,231,246,0.9)] select-none group">
+    <div
+      ref={cardRef}
+      className="snap-reel-item relative h-[calc(100dvh-156px)] min-h-[420px] max-h-[760px] rounded-2xl sm:rounded-3xl overflow-hidden bg-black border border-[#DCE7F6] shadow-[0_20px_50px_rgba(220,231,246,0.9)] select-none group"
+    >
       {/* Video Media (Tap to Play/Pause, Double-Tap to Like) */}
       <div className="w-full h-full relative cursor-pointer" onClick={handleVideoClick}>
-        {/* data-hls-src carries the stream URL for the HLS.js useEffect to read.
-            We do NOT set src directly here — HLS.js attaches it after parsing. */}
         <video
           ref={videoRef}
           data-hls-src={videoSrc}
-          poster={video.thumbnail_url || video.thumbnailUrl}
+          poster={toAbsoluteMediaUrl(video.thumbnail_url || video.thumbnailUrl) || undefined}
           loop
           playsInline
           muted={isMuted}
@@ -323,7 +372,7 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
             <Heart size={18} className={isLiked ? 'fill-red-400' : ''} />
           </button>
           <span className="text-[11px] font-mono font-semibold text-white">
-            {likesCount + (isLiked ? 1 : 0)}
+            {likesCount}
           </span>
         </div>
 
@@ -386,7 +435,7 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
           </div>
 
           <button
-            onClick={() => onSubscribe(creatorName)}
+            onClick={() => onSubscribe(creatorSubKey, creatorName)}
             className={`text-[11px] font-semibold px-3 py-1 rounded-full transition-all active:scale-[0.98] cursor-pointer ${
               isSubscribed
                 ? 'bg-white/20 text-white border border-white/30'
@@ -445,7 +494,7 @@ export interface ReelsFeedProps {
   onLike: (videoId: string, index?: number) => void;
   onBookmark: (videoId: string) => void;
   onShare: (videoId: string) => void;
-  onSubscribe: (creatorName: string) => void;
+  onSubscribe: (creatorId: string, creatorLabel?: string) => void;
   onOpenComments: (videoId: string) => void;
   onOpenUpload: () => void;
   onWatchTick: (videoId: string) => void;
@@ -507,7 +556,8 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
         ) : (
           videos.map((video, idx) => {
             const creatorName = video.creator_name || video.creatorName || 'Aura Creator';
-            const isSubscribed = !!subscribedCreators[creatorName];
+            const creatorSubKey = video.user_id || video.creatorId || creatorName;
+            const isSubscribed = !!subscribedCreators[creatorSubKey];
             const isBookmarked = !!bookmarkedVideos[video.id];
             const isLiked = !!likedVideos[video.id];
             const comments = commentsMap[video.id] || [];
@@ -527,6 +577,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                 commentsCount={commentsCount}
                 sharesCount={sharesCount}
                 creatorName={creatorName}
+                creatorSubKey={creatorSubKey}
                 heartBurstIdx={heartBurstIdx}
                 onLike={triggerLike}
                 onBookmark={onBookmark}

@@ -1,4 +1,4 @@
-import { request, getAuthToken } from './api';
+import { request } from './api';
 import type { Video, ReelComment } from '../types';
 import { formatDuration } from '../utils/formatters';
 
@@ -34,13 +34,13 @@ function normalizeVideo(v: any): Video {
     creatorName: v.creator_name || v.creatorName || 'Aura Creator',
     creatorHandle: v.creatorHandle || v.creator_name?.toLowerCase().replace(/\s+/g, '_') || 'creator',
     creatorAvatar: v.creatorAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${v.creator_name || v.id}`,
-    views: v.views_count ?? v.views ?? 1200,
-    views_count: v.views_count ?? v.views ?? 1200,
-    likes: v.likes_count ?? v.likes ?? 84,
-    likes_count: v.likes_count ?? v.likes ?? 84,
-    shares_count: v.shares_count ?? 12,
-    commentsCount: v.comments_count ?? v.commentsCount ?? 6,
-    comments_count: v.comments_count ?? v.commentsCount ?? 6,
+    views: v.views_count ?? v.views ?? 0,
+    views_count: v.views_count ?? v.views ?? 0,
+    likes: v.likes_count ?? v.likes ?? 0,
+    likes_count: v.likes_count ?? v.likes ?? 0,
+    shares_count: v.shares_count ?? 0,
+    commentsCount: v.comments_count ?? v.commentsCount ?? 0,
+    comments_count: v.comments_count ?? v.commentsCount ?? 0,
     status: v.status || 'approved',
     createdAt: v.created_at || v.createdAt || new Date().toISOString()
   };
@@ -79,49 +79,14 @@ export const videoService = {
   },
 
   uploadVideoFile: async (formData: FormData): Promise<{ message: string; video: Video }> => {
-    try {
-      const res = await request<any>('/videos/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      return {
-        message: res.message,
-        video: normalizeVideo(res.video),
-      };
-    } catch (err: unknown) {
-      console.warn('[VideoService] Vite proxy upload stream failed, retrying directly via port 2085...', err);
-      // Fallback directly to Go backend HTTP API with full CORS
-      const token = getAuthToken();
-      const headers: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
-      
-      const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : '127.0.0.1';
-      const directUrl = `http://${host}:2085/api/videos/upload`;
-      const directRes = await fetch(directUrl, {
-        method: 'POST',
-        body: formData,
-        headers,
-      });
-
-      if (!directRes.ok) {
-        let errMessage = `Upload rejected (${directRes.status})`;
-        try {
-          const errData = await directRes.json();
-          if (errData.error) errMessage = errData.error;
-        } catch {
-          try {
-            const text = await directRes.text();
-            if (text) errMessage = text;
-          } catch {}
-        }
-        throw new Error(errMessage);
-      }
-
-      const res = await directRes.json();
-      return {
-        message: res.message,
-        video: normalizeVideo(res.video),
-      };
-    }
+    const res = await request<any>('/videos/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    return {
+      message: res.message,
+      video: normalizeVideo(res.video),
+    };
   },
 
   uploadVideo: async (payload: {
@@ -160,6 +125,41 @@ export const videoService = {
       method: 'POST'
     }),
 
+  recordView: (videoId: string) =>
+    request<{ status: string }>(`/videos/${videoId}/view`, {
+      method: 'POST'
+    }),
+
+  toggleSubscribe: (creatorId: string, unsubscribe?: boolean) =>
+    request<{ creator_id: string; subscribed: boolean; subscribers_count: number }>(
+      `/creators/${encodeURIComponent(creatorId)}/subscribe`,
+      {
+        method: 'POST',
+        body: JSON.stringify(unsubscribe === undefined ? {} : { unsubscribe })
+      }
+    ),
+
+  getSubscriptions: async (): Promise<{
+    creator_ids: string[];
+    creators: Array<{
+      id: string;
+      name: string;
+      channel_name: string;
+      channel_logo: string;
+      tier: string;
+      subscribers_count: number;
+      videos_count: number;
+    }>;
+    videos: Video[];
+  }> => {
+    const data = await request<any>('/subscriptions');
+    return {
+      creator_ids: Array.isArray(data?.creator_ids) ? data.creator_ids : [],
+      creators: Array.isArray(data?.creators) ? data.creators : [],
+      videos: Array.isArray(data?.videos) ? data.videos.map(normalizeVideo) : [],
+    };
+  },
+
   getComments: async (videoId: string): Promise<ReelComment[]> => {
     try {
       const data = await request<any[]>(`/videos/${videoId}/comments`);
@@ -175,19 +175,7 @@ export const videoService = {
         time: c.created_at ? new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'
       }));
     } catch {
-      return [
-        {
-          id: `cmt-${videoId}-1`,
-          videoId,
-          author: 'Priya CodeCraft',
-          userName: 'Priya CodeCraft',
-          userHandle: 'priya_dev',
-          avatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=priya_dev',
-          text: 'Great human-authored breakdown! So much better than low-effort AI summaries.',
-          likes: 14,
-          time: '5m ago'
-        }
-      ];
+      return [];
     }
   },
 

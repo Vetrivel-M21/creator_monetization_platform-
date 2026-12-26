@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Hls, { type Level } from 'hls.js';
+import { getAuthToken } from '../../services/api';
 import {
   Play,
   Pause,
@@ -129,8 +130,11 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
         // FIX: start ABR from the first request — no forced startLevel:0 so the
         // player picks the rung that fits the current bandwidth immediately.
         startLevel: -1,
-        xhrSetup: (_xhr, _url) => {
-          // Do not re-call xhr.open() here; Hls.js has already initialized the request
+        xhrSetup: (xhr, url) => {
+          const token = getAuthToken();
+          if (token && (url.includes('/api/playback/') || url.includes('/playback/'))) {
+            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+          }
         },
       });
       hlsRef.current = hls;
@@ -192,15 +196,17 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
         setActiveHeight(null);
         setQualityLevels([]);
 
-        let directMp4 = src;
-        if (src.includes('.m3u8')) {
-          directMp4 = src.replace('master.m3u8', 'master.mp4').split('?')[0];
+        let directMp4 = src.trim();
+        if (directMp4.includes('master.m3u8')) {
+          directMp4 = directMp4.replace('master.m3u8', 'master.mp4');
         }
         if (!directMp4.startsWith('http://') && !directMp4.startsWith('https://')) {
-          directMp4 = (typeof window !== 'undefined' ? window.location.origin : 'https://entertainment.aurapictures.online') +
-            (directMp4.startsWith('/') ? directMp4 : '/' + directMp4);
+          const origin = typeof window !== 'undefined' ? window.location.origin : 'https://entertainment.aurapictures.online';
+          directMp4 = origin + (directMp4.startsWith('/') ? directMp4 : '/' + directMp4);
         }
-        directMp4 = directMp4.replace(/^http:\/\//, 'https://');
+        if (typeof window !== 'undefined' && window.location.protocol === 'https:' && directMp4.startsWith('http://')) {
+          directMp4 = directMp4.replace(/^http:\/\//, 'https://');
+        }
 
         if (video.src !== directMp4) {
           setIsBuffering(true);

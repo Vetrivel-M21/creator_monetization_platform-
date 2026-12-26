@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/video_model.dart';
 import '../../data/services/invite_share_service.dart';
+import '../../data/services/library_service.dart';
 import 'comments_sheet.dart';
 
 class VideoCard extends StatefulWidget {
@@ -53,16 +54,24 @@ class _VideoCardState extends State<VideoCard> {
                   ),
                   child: const Icon(Icons.bookmark_border_rounded, color: AppColors.textPrimary, size: 20),
                 ),
-                title: const Text('Save to Watch Later', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                onTap: () {
+                title: Text(
+                  LibraryService.instance.isSaved(widget.video.id)
+                      ? 'Remove from Watch Later'
+                      : 'Save to Watch Later',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Saved to Watch Later'),
-                      duration: Duration(seconds: 1),
-                      backgroundColor: AppColors.darkPill,
-                    ),
-                  );
+                  final saved = await LibraryService.instance.toggleSave(widget.video);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(saved ? 'Saved to Watch Later' : 'Removed from Watch Later'),
+                        duration: const Duration(seconds: 1),
+                        backgroundColor: AppColors.darkPill,
+                      ),
+                    );
+                  }
                 },
               ),
               ListTile(
@@ -145,14 +154,20 @@ class _VideoCardState extends State<VideoCard> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.network(
-                        video.thumbnailUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(
+                      if (video.thumbnailUrl.isNotEmpty)
+                        Image.network(
+                          video.thumbnailUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Container(
+                            color: const Color(0xFF1E293B),
+                            child: const Icon(Icons.play_circle_outline, color: Colors.white54, size: 48),
+                          ),
+                        )
+                      else
+                        Container(
                           color: const Color(0xFF1E293B),
                           child: const Icon(Icons.play_circle_outline, color: Colors.white54, size: 48),
                         ),
-                      ),
                       // Duration Badge (Bottom-Right Corner)
                       Positioned(
                         bottom: 10,

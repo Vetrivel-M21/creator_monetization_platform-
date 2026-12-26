@@ -97,15 +97,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
       setIsSubmitting(true);
       setError(null);
 
-      // Ensure valid creator credentials exist before streaming large multipart payload
       if (!authService.getStoredToken()) {
-        try {
-          await authService.loginWithPassword('creator1@armss.com', 'admin123').catch(() =>
-            authService.loginWithPassword('creator1@aura.com', 'admin123')
-          );
-        } catch {
-          // If auto-login fails, let the request proceed to get server's message
-        }
+        setError('Please sign in to your creator account before uploading.');
+        setIsSubmitting(false);
+        return;
       }
 
       if (rawVideoFile) {
@@ -134,7 +129,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
           title: title.trim(),
           description: description.trim(),
           videoUrl,
-          thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80',
+          thumbnailUrl: thumbnailUrl.startsWith('blob:') ? '' : thumbnailUrl,
           category,
           video_type: videoType,
           durationBucket,
@@ -237,7 +232,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
             {/* 2. Custom Thumbnail File Upload */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#0F172A] font-mono uppercase tracking-wider">
-                Custom Video Thumbnail (.jpg, .png, .webp) *
+                Custom Video Thumbnail (Optional — auto-uses first frame)
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">

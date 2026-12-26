@@ -83,6 +83,7 @@ class VideoModel {
   }
 
   bool get isShort => videoType == 'short';
+  bool get isApproved => status.toLowerCase() == 'approved';
   bool get isTranscodeReady => transcodeStatus.toLowerCase() == 'ready';
   bool get isTranscodeProcessing =>
       transcodeStatus.toLowerCase() == 'processing' ||
@@ -179,9 +180,7 @@ class VideoModel {
 
     final resolvedVideoUrl = resolveUrl(rawVideoUrl);
     final resolvedHlsUrl = resolveUrl(rawHlsUrl);
-    final resolvedThumbUrl = rawThumbUrl.isNotEmpty
-        ? resolveUrl(rawThumbUrl)
-        : 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80';
+    final resolvedThumbUrl = rawThumbUrl.isNotEmpty ? resolveUrl(rawThumbUrl) : '';
 
     String vType = (json['video_type']?.toString().toLowerCase()) ?? '';
     if (vType != 'short' && vType != 'landscape') {

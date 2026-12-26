@@ -76,9 +76,39 @@ export function App() {
   const [videos, setVideos] = useState<Video[]>([]);
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
   const [quota, setQuota] = useState<QuotaProgress | null>(null);
-  const [likedVideosMap, setLikedVideosMap] = useState<Record<string, boolean>>({});
-  const [bookmarkedVideosMap, setBookmarkedVideosMap] = useState<Record<string, boolean>>({});
+  const [likedVideosMap, setLikedVideosMap] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('aura_liked_map') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [bookmarkedVideosMap, setBookmarkedVideosMap] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('aura_saved_map') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [watchHistoryIds, setWatchHistoryIds] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('aura_history_ids') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [subscribedCreatorsMap, setSubscribedCreatorsMap] = useState<Record<string, boolean>>({});
+  const [subscribedCreatorsList, setSubscribedCreatorsList] = useState<Array<{
+    id: string;
+    name: string;
+    channel_name: string;
+    channel_logo: string;
+    tier: string;
+    subscribers_count: number;
+    videos_count: number;
+  }>>([]);
+  const [subscribedVideos, setSubscribedVideos] = useState<Video[]>([]);
   const [commentsMap, setCommentsMap] = useState<Record<string, ReelComment[]>>({});
 
   // Modals & Drawers
@@ -157,10 +187,32 @@ export function App() {
     );
   }, []);
 
+  const loadSubscriptions = async () => {
+    if (!authService.getStoredToken()) {
+      setSubscribedCreatorsMap({});
+      setSubscribedCreatorsList([]);
+      setSubscribedVideos([]);
+      return;
+    }
+    try {
+      const data = await videoService.getSubscriptions();
+      const map: Record<string, boolean> = {};
+      data.creator_ids.forEach((cid) => {
+        map[cid] = true;
+      });
+      setSubscribedCreatorsMap(map);
+      setSubscribedCreatorsList(data.creators);
+      setSubscribedVideos(data.videos);
+    } catch {
+      // ignore if offline
+    }
+  };
+
   useEffect(() => {
     if (user) {
       loadVideos();
       loadWalletAndQuotas();
+      loadSubscriptions();
       authService.getProfile().then((freshProfile) => {
         if (freshProfile && freshProfile.id) {
           setUser((prev) => ({ ...prev, ...freshProfile }));
@@ -176,6 +228,10 @@ export function App() {
           showToast(`🔔 ${payload.title || 'Alert'}: ${payload.body || ''}`);
         }
       );
+    } else {
+      setSubscribedCreatorsMap({});
+      setSubscribedCreatorsList([]);
+      setSubscribedVideos([]);
     }
   }, [user?.id]);
 
@@ -209,8 +265,23 @@ export function App() {
     setUser(null);
     setWallet(null);
     setQuota(null);
+    setSubscribedCreatorsMap({});
+    setSubscribedCreatorsList([]);
+    setSubscribedVideos([]);
     setActiveTab('discover');
     showToast('Logged out successfully');
+  };
+
+  const handleOpenVideo = (video: Video) => {
+    setTheaterVideo(video);
+    setWatchHistoryIds((prev) => {
+      const next = [video.id, ...prev.filter((id) => id !== video.id)].slice(0, 50);
+      try {
+        localStorage.setItem('aura_history_ids', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    videoService.recordView(video.id).catch(() => {});
   };
 
   // Interaction Handlers
@@ -220,31 +291,61 @@ export function App() {
       return;
     }
     const isCurrentlyLiked = !!likedVideosMap[videoId];
-    setLikedVideosMap((prev) => ({ ...prev, [videoId]: !isCurrentlyLiked }));
+    const delta = isCurrentlyLiked ? -1 : 1;
+
+    setLikedVideosMap((prev) => {
+      const next = { ...prev, [videoId]: !isCurrentlyLiked };
+      try {
+        localStorage.setItem('aura_liked_map', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
 
     setVideos((prev) =>
       prev.map((v) =>
         v.id === videoId
-          ? { ...v, likes: isCurrentlyLiked ? Math.max(0, (v.likes || 0) - 1) : (v.likes || 0) + 1 }
+          ? {
+              ...v,
+              likes: Math.max(0, (v.likes ?? v.likes_count ?? 0) + delta),
+              likes_count: Math.max(0, (v.likes_count ?? v.likes ?? 0) + delta),
+            }
           : v
       )
     );
+    setTheaterVideo((prev) =>
+      prev && prev.id === videoId
+        ? {
+            ...prev,
+            likes: Math.max(0, (prev.likes ?? prev.likes_count ?? 0) + delta),
+            likes_count: Math.max(0, (prev.likes_count ?? prev.likes ?? 0) + delta),
+          }
+        : prev
+    );
 
     try {
-      await videoService.likeVideo(videoId);
+      await videoService.likeVideo(videoId, isCurrentlyLiked);
     } catch {
-      // Optimistic update
+      showToast('Could not update like right now');
     }
   };
 
   const handleBookmark = (videoId: string) => {
     const isSaved = !!bookmarkedVideosMap[videoId];
-    setBookmarkedVideosMap((prev) => ({ ...prev, [videoId]: !isSaved }));
+    setBookmarkedVideosMap((prev) => {
+      const next = { ...prev, [videoId]: !isSaved };
+      try {
+        localStorage.setItem('aura_saved_map', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
     showToast(isSaved ? 'Removed from saved' : 'Saved to Library bookmarks');
   };
 
   const handleShare = async (videoOrId: Video | string) => {
     const vid = typeof videoOrId === 'string' ? videos.find((v) => v.id === videoOrId) : videoOrId;
+    if (vid) {
+      videoService.shareVideo(vid.id).catch(() => {});
+    }
     if (navigator.share && vid) {
       try {
         await navigator.share({
@@ -261,24 +362,36 @@ export function App() {
     }
   };
 
-  const handleSubscribe = (creatorHandle: string) => {
+  const handleSubscribe = async (creatorId: string, creatorLabel?: string) => {
     if (!user) {
-      setAuthGateState({ isOpen: true, action: 'subscribe', details: `@${creatorHandle}` });
+      setAuthGateState({ isOpen: true, action: 'subscribe', details: creatorLabel || creatorId });
       return;
     }
-    const isSubbed = !!subscribedCreatorsMap[creatorHandle];
-    setSubscribedCreatorsMap((prev) => ({ ...prev, [creatorHandle]: !isSubbed }));
-    showToast(isSubbed ? `Unsubscribed from @${creatorHandle}` : `Subscribed to @${creatorHandle}!`);
+    if (!creatorId) return;
+    const isSubbed = !!subscribedCreatorsMap[creatorId];
+    setSubscribedCreatorsMap((prev) => ({ ...prev, [creatorId]: !isSubbed }));
+    try {
+      const res = await videoService.toggleSubscribe(creatorId, isSubbed);
+      setSubscribedCreatorsMap((prev) => ({ ...prev, [creatorId]: res.subscribed }));
+      showToast(
+        res.subscribed
+          ? `Subscribed to ${creatorLabel || 'creator'}!`
+          : `Unsubscribed from ${creatorLabel || 'creator'}`
+      );
+      loadSubscriptions();
+    } catch (err) {
+      setSubscribedCreatorsMap((prev) => ({ ...prev, [creatorId]: isSubbed }));
+      const msg = err instanceof Error ? err.message : 'Subscription failed';
+      showToast(msg);
+    }
   };
 
   const handleOpenComments = (videoIdOrVideo: string | Video) => {
     const id = typeof videoIdOrVideo === 'string' ? videoIdOrVideo : videoIdOrVideo.id;
     setActiveCommentVideoId(id);
-    if (!commentsMap[id]) {
-      videoService.getComments(id).then((cmts) => {
-        setCommentsMap((prev) => ({ ...prev, [id]: cmts }));
-      });
-    }
+    videoService.getComments(id).then((cmts) => {
+      setCommentsMap((prev) => ({ ...prev, [id]: cmts }));
+    });
   };
 
   const handlePostComment = async (e: React.FormEvent) => {
@@ -289,34 +402,74 @@ export function App() {
     }
     if (!activeCommentVideoId || !newCommentText.trim()) return;
 
+    const targetVideoId = activeCommentVideoId;
+    const text = newCommentText.trim();
+    const tempId = `c-${Date.now()}`;
     const newComment: ReelComment = {
-      id: `c-${Date.now()}`,
-      videoId: activeCommentVideoId,
-      userId: user?.id || 'usr-guest',
-      userName: user?.name || 'Guest Explorer',
-      userHandle: user?.handle || 'guest',
-      userAvatar: user?.avatar || 'https://api.dicebear.com/7.x/bottts/svg?seed=guest',
-      text: newCommentText.trim(),
+      id: tempId,
+      videoId: targetVideoId,
+      userId: user.id,
+      userName: user.name,
+      author: user.name,
+      userHandle: user.handle || 'creator',
+      userAvatar: user.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.id}`,
+      text,
       likes: 0,
+      time: 'Just now',
       createdAt: new Date().toISOString(),
     };
 
     setCommentsMap((prev) => ({
       ...prev,
-      [activeCommentVideoId]: [newComment, ...(prev[activeCommentVideoId] || [])],
+      [targetVideoId]: [newComment, ...(prev[targetVideoId] || [])],
     }));
-
     setVideos((prev) =>
       prev.map((v) =>
-        v.id === activeCommentVideoId ? { ...v, commentsCount: (v.commentsCount || 0) + 1 } : v
+        v.id === targetVideoId
+          ? { ...v, commentsCount: (v.commentsCount ?? v.comments_count ?? 0) + 1, comments_count: (v.comments_count ?? v.commentsCount ?? 0) + 1 }
+          : v
       )
     );
-
+    setTheaterVideo((prev) =>
+      prev && prev.id === targetVideoId
+        ? { ...prev, commentsCount: (prev.commentsCount ?? prev.comments_count ?? 0) + 1, comments_count: (prev.comments_count ?? prev.commentsCount ?? 0) + 1 }
+        : prev
+    );
     setNewCommentText('');
+
     try {
-      await videoService.postComment(activeCommentVideoId, newCommentText);
-    } catch {
-      // optimistic
+      const saved = await videoService.postComment(targetVideoId, text);
+      setCommentsMap((prev) => ({
+        ...prev,
+        [targetVideoId]: (prev[targetVideoId] || []).map((c) =>
+          c.id === tempId
+            ? {
+                ...c,
+                id: saved?.id || c.id,
+                author: saved?.user_name || c.author,
+                userName: saved?.user_name || c.userName,
+              }
+            : c
+        ),
+      }));
+    } catch (err) {
+      setCommentsMap((prev) => ({
+        ...prev,
+        [targetVideoId]: (prev[targetVideoId] || []).filter((c) => c.id !== tempId),
+      }));
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === targetVideoId
+            ? { ...v, commentsCount: Math.max(0, (v.commentsCount ?? v.comments_count ?? 1) - 1), comments_count: Math.max(0, (v.comments_count ?? v.commentsCount ?? 1) - 1) }
+            : v
+        )
+      );
+      setTheaterVideo((prev) =>
+        prev && prev.id === targetVideoId
+          ? { ...prev, commentsCount: Math.max(0, (prev.commentsCount ?? prev.comments_count ?? 1) - 1), comments_count: Math.max(0, (prev.comments_count ?? prev.commentsCount ?? 1) - 1) }
+          : prev
+      );
+      showToast(err instanceof Error ? err.message : 'Failed to post comment');
     }
   };
 
@@ -338,6 +491,9 @@ export function App() {
 
   const savedVideos = videos.filter((v) => bookmarkedVideosMap[v.id]);
   const likedVideosList = videos.filter((v) => likedVideosMap[v.id]);
+  const historyVideosList = watchHistoryIds
+    .map((id) => videos.find((v) => v.id === id))
+    .filter((v): v is Video => Boolean(v));
 
   if (complianceRoute) {
     return (
@@ -402,13 +558,13 @@ export function App() {
           {activeTab === 'discover' && (
             <ExploreView
               videos={filteredVideos}
-              onSelectVideo={(v) => setTheaterVideo(v)}
+              onSelectVideo={handleOpenVideo}
               onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
             />
           )}
 
           {activeTab === 'feed' && (
-            <div className="h-[calc(100vh-120px)] flex justify-center">
+            <div className="min-h-[calc(100dvh-140px)] flex justify-center">
               <ReelsFeed
                 videos={filteredVideos}
                 subscribedCreators={subscribedCreatorsMap}
@@ -428,8 +584,11 @@ export function App() {
 
           {activeTab === 'subscriptions' && (
             <SubscriptionsView
-              videos={filteredVideos}
-              onSelectVideo={(v) => setTheaterVideo(v)}
+              videos={subscribedVideos}
+              creators={subscribedCreatorsList}
+              isSignedIn={!!user}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onSelectVideo={handleOpenVideo}
               onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
             />
           )}
@@ -438,7 +597,8 @@ export function App() {
             <LibraryView
               savedVideos={savedVideos}
               likedVideos={likedVideosList}
-              onSelectVideo={(v) => setTheaterVideo(v)}
+              historyVideos={historyVideosList}
+              onSelectVideo={handleOpenVideo}
               onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
             />
           )}
@@ -481,7 +641,12 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Navigation Bar (Hidden on Desktop) */}
-      <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} user={user} />
+      <MobileNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        user={user}
+        onOpenAuth={() => setIsAuthOpen(true)}
+      />
 
       {/* Modals & Slide-overs */}
       <AuthModal
@@ -511,7 +676,17 @@ export function App() {
         onOpenComments={handleOpenComments}
         isLiked={theaterVideo ? !!likedVideosMap[theaterVideo.id] : false}
         onSubscribe={handleSubscribe}
-        isSubscribed={theaterVideo ? !!subscribedCreatorsMap[theaterVideo.creatorHandle || theaterVideo.creator_name || ''] : false}
+        isSubscribed={
+          theaterVideo
+            ? !!subscribedCreatorsMap[
+                theaterVideo.user_id ||
+                  theaterVideo.creatorId ||
+                  theaterVideo.creatorHandle ||
+                  theaterVideo.creator_name ||
+                  ''
+              ]
+            : false
+        }
       />
 
       <KYCModal

@@ -8,15 +8,16 @@ import 'report_block_sheet.dart';
 
 class CommentsSheet extends StatefulWidget {
   final String videoId;
+  final VoidCallback? onCommentPosted;
 
-  const CommentsSheet({super.key, required this.videoId});
+  const CommentsSheet({super.key, required this.videoId, this.onCommentPosted});
 
-  static void show(BuildContext context, String videoId) {
+  static void show(BuildContext context, String videoId, {VoidCallback? onCommentPosted}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => CommentsSheet(videoId: videoId),
+      builder: (ctx) => CommentsSheet(videoId: videoId, onCommentPosted: onCommentPosted),
     );
   }
 
@@ -106,6 +107,15 @@ class _CommentsSheetState extends State<CommentsSheet> {
         _isPosting = false;
         if (posted != null) {
           _comments[0] = posted;
+          widget.onCommentPosted?.call();
+        } else {
+          _comments.removeWhere((c) => c.id == optimisticComment.id);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not post comment. Please try again.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
         }
       });
     }

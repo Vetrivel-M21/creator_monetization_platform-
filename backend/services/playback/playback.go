@@ -162,24 +162,23 @@ func applyCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Range")
 }
 
-// GetPlaybackTicket handles GET /api/videos/{id}/playback (Protected by Auth)
+// GetPlaybackTicket handles GET /api/videos/{id}/playback (OptionalAuth; approved videos public, non-approved require owner/admin)
 func GetPlaybackTicket(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
-	if videoID == "" {
+	if !isValidVideoID(videoID) {
 		w.Header().Set("Content-Type", "application/json")
+		applyCORS(w, r)
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"missing video id"}`))
+		_, _ = w.Write([]byte(`{"error":"invalid video id"}`))
 		return
 	}
 
-	var transcodeStatus string
-	err := database.DB.QueryRowContext(r.Context(),
-		"SELECT COALESCE(transcode_status, 'ready') FROM videos WHERE id = ?", videoID,
-	).Scan(&transcodeStatus)
-	if err != nil && err != sql.ErrNoRows {
+	transcodeStatus, ok, code, msg := canAccessVideoByClaims(r, videoID)
+	if !ok {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"database error"}`))
+		applyCORS(w, r)
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": msg})
 		return
 	}
 
@@ -208,8 +207,41 @@ func isValidVideoID(videoID string) bool {
 	return safeVideoIDRegex.MatchString(videoID)
 }
 
+// canAccessVideoByClaims verifies approved-only access for ticket minting.
+// Non-approved videos require owner or admin JWT claims (never a playback token).
+func canAccessVideoByClaims(r *http.Request, videoID string) (string, bool, int, string) {
+	if !isValidVideoID(videoID) {
+		return "", false, http.StatusBadRequest, "invalid video id"
+	}
+	if database.DB == nil {
+		if strings.EqualFold(os.Getenv("APP_ENV"), "production") {
+			return "", false, http.StatusServiceUnavailable, "database unavailable"
+		}
+		return "ready", true, http.StatusOK, ""
+	}
+	var status, ownerID, transcodeStatus string
+	err := database.DB.QueryRowContext(r.Context(),
+		"SELECT COALESCE(status, ''), COALESCE(user_id, ''), COALESCE(transcode_status, 'ready') FROM videos WHERE id = ?", videoID,
+	).Scan(&status, &ownerID, &transcodeStatus)
+	if err == sql.ErrNoRows {
+		return "", false, http.StatusNotFound, "video not found"
+	}
+	if err != nil {
+		return "", false, http.StatusInternalServerError, "failed to verify video status"
+	}
+	if status == "approved" {
+		return transcodeStatus, true, http.StatusOK, ""
+	}
+	claims := middleware.GetUserFromContext(r)
+	if claims != nil && (claims.Role == "admin" || claims.UserID == ownerID) {
+		return transcodeStatus, true, http.StatusOK, ""
+	}
+	return "", false, http.StatusForbidden, "video is not publicly available"
+}
+
 // canAccessVideo enforces approved-only public/guest playback. Pending, rejected,
-// or other non-approved videos require the video owner or an administrator.
+// or other non-approved videos require the video owner/admin JWT or a valid
+// video-bound playback token (minted exclusively by GetPlaybackTicket after auth check).
 func canAccessVideo(r *http.Request, videoID string) (bool, int, string) {
 	if !isValidVideoID(videoID) {
 		return false, http.StatusBadRequest, "invalid video id"
@@ -235,6 +267,9 @@ func canAccessVideo(r *http.Request, videoID string) (bool, int, string) {
 	}
 	claims := middleware.GetUserFromContext(r)
 	if claims != nil && (claims.Role == "admin" || claims.UserID == ownerID) {
+		return true, http.StatusOK, ""
+	}
+	if ValidatePlaybackToken(extractPlaybackToken(r), videoID) {
 		return true, http.StatusOK, ""
 	}
 	return false, http.StatusForbidden, "video is not publicly available"

@@ -16,7 +16,7 @@ class SubscriptionsScreen extends StatefulWidget {
 
 class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   final ApiService _apiService = ApiService();
-  late Future<List<VideoModel>> _videosFuture;
+  late Future<Map<String, dynamic>> _subsFuture;
 
   String _selectedChannelId = 'all';
 
@@ -27,22 +27,19 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   }
 
   void _loadVideos() {
-    _videosFuture = _apiService.fetchHomeVideos();
+    final auth = AuthService.instance;
+    if (auth.isLoggedIn && auth.token != null && auth.token!.isNotEmpty) {
+      _subsFuture = _apiService.fetchSubscriptions(auth.token!);
+    } else {
+      _subsFuture = Future.value({
+        'creator_ids': <String>{},
+        'creators': <Map<String, dynamic>>[],
+        'videos': <VideoModel>[],
+      });
+    }
   }
 
-  List<Map<String, dynamic>> _extractChannels(List<VideoModel> videos) {
-    final Map<String, Map<String, dynamic>> map = {};
-    for (final v in videos) {
-      if (v.creatorName.isNotEmpty && !map.containsKey(v.creatorName)) {
-        map[v.creatorName] = {
-          'id': v.creatorName,
-          'name': v.creatorName,
-          'avatar': v.creatorAvatar,
-          'hasNew': true,
-          'isLive': false,
-        };
-      }
-    }
+  List<Map<String, dynamic>> _extractChannels(List<Map<String, dynamic>> creators) {
     return [
       {
         'id': 'all',
@@ -51,7 +48,16 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         'hasNew': false,
         'isLive': false,
       },
-      ...map.values,
+      ...creators.map((c) => {
+            'id': c['id']?.toString() ?? '',
+            'name': (c['channel_name']?.toString().isNotEmpty == true
+                    ? c['channel_name']
+                    : c['name'])
+                ?.toString() ?? 'Creator',
+            'avatar': c['channel_logo']?.toString() ?? '',
+            'hasNew': true,
+            'isLive': false,
+          }),
     ];
   }
 
@@ -82,8 +88,8 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             _loadVideos();
           });
         },
-        child: FutureBuilder<List<VideoModel>>(
-          future: _videosFuture,
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: _subsFuture,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return _buildSkeletonList();
@@ -123,13 +129,15 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               );
             }
 
-            final allVideos = snapshot.data ?? [];
-            final channels = _extractChannels(allVideos);
+            final data = snapshot.data ?? {};
+            final rawCreators = (data['creators'] as List<Map<String, dynamic>>?) ?? [];
+            final allVideos = (data['videos'] as List<VideoModel>?) ?? [];
+            final channels = _extractChannels(rawCreators);
             final filteredVideos = _selectedChannelId == 'all'
                 ? allVideos
-                : allVideos.where((v) => v.creatorName == _selectedChannelId).toList();
+                : allVideos.where((v) => v.creatorId == _selectedChannelId).toList();
 
-            if (allVideos.isEmpty) {
+            if (allVideos.isEmpty && rawCreators.isEmpty) {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),

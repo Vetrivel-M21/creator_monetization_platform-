@@ -1,6 +1,8 @@
 package playback
 
 import (
+	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"creator-monetization-backend/database"
+	"creator-monetization-backend/middleware"
+	"creator-monetization-backend/models"
+
 	"github.com/go-chi/chi/v5"
+	_ "modernc.org/sqlite"
 )
 
 func TestPlaybackTokenLifecycle(t *testing.T) {
@@ -250,5 +257,144 @@ func TestApplyCORS(t *testing.T) {
 	}
 	if credHeader2 == "true" {
 		t.Fatalf("Access-Control-Allow-Credentials must not be true when origin is wildcard *")
+	}
+}
+
+func TestNonApprovedVideoTicketAndTokenAccess(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret-key-with-at-least-32-characters-123456")
+	t.Setenv("PLAYBACK_TOKEN_REQUIRED", "false")
+
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	_, err = db.Exec(`
+		CREATE TABLE videos (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			status TEXT NOT NULL,
+			transcode_status TEXT NOT NULL
+		);
+		INSERT INTO videos (id, user_id, status, transcode_status) VALUES
+			('vid-pending-1', 'owner-1', 'pending', 'ready'),
+			('vid-pending-2', 'owner-2', 'pending', 'ready'),
+			('vid-approved-1', 'owner-1', 'approved', 'ready');
+	`)
+	if err != nil {
+		t.Fatalf("seed sqlite: %v", err)
+	}
+
+	prevDB := database.DB
+	database.DB = db
+	defer func() { database.DB = prevDB }()
+
+	hlsDir := filepath.Join("data", "hls", "vid-pending-1")
+	approvedDir := filepath.Join("data", "hls", "vid-approved-1")
+	_ = os.MkdirAll(hlsDir, 0755)
+	_ = os.MkdirAll(approvedDir, 0755)
+	defer os.RemoveAll(hlsDir)
+	defer os.RemoveAll(approvedDir)
+
+	_ = os.WriteFile(filepath.Join(hlsDir, "master.m3u8"), []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nstream_0.m3u8\n"), 0644)
+	_ = os.WriteFile(filepath.Join(hlsDir, "stream_0.m3u8"), []byte("#EXTM3U\n#EXT-X-ENDLIST\n"), 0644)
+	_ = os.WriteFile(filepath.Join(approvedDir, "master.m3u8"), []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nstream_0.m3u8\n"), 0644)
+
+	r := chi.NewRouter()
+	r.With(middleware.OptionalAuth).Get("/api/videos/{id}/playback", GetPlaybackTicket)
+	r.With(middleware.OptionalAuth).Get("/api/playback/{id}/master.m3u8", ServeMasterPlaylist)
+	r.With(middleware.OptionalAuth).Get("/api/playback/{id}/{file}", ServeSegmentFile)
+
+	ownerJWT, _ := middleware.GenerateToken(&models.User{ID: "owner-1", Email: "owner1@test.local", Role: models.UserRole("creator")})
+	otherJWT, _ := middleware.GenerateToken(&models.User{ID: "other-9", Email: "other@test.local", Role: models.UserRole("creator")})
+	adminJWT, _ := middleware.GenerateToken(&models.User{ID: "admin-1", Email: "admin@test.local", Role: models.UserRole("admin")})
+
+	// 1. Guest & non-owner cannot mint ticket or read pending video
+	for _, tc := range []struct {
+		name string
+		jwt  string
+	}{
+		{"guest", ""},
+		{"other", otherJWT},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/videos/vid-pending-1/playback", nil)
+		if tc.jwt != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.jwt)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%s ticket on pending video: expected 403, got %d (%s)", tc.name, w.Code, w.Body.String())
+		}
+
+		mReq := httptest.NewRequest(http.MethodGet, "/api/playback/vid-pending-1/master.m3u8", nil)
+		if tc.jwt != "" {
+			mReq.Header.Set("Authorization", "Bearer "+tc.jwt)
+		}
+		mw := httptest.NewRecorder()
+		r.ServeHTTP(mw, mReq)
+		if mw.Code != http.StatusForbidden {
+			t.Fatalf("%s master on pending video: expected 403, got %d", tc.name, mw.Code)
+		}
+	}
+
+	// 2. Owner can mint ticket and stream master + child playlist using video-bound ?token= without Authorization header
+	ownerReq := httptest.NewRequest(http.MethodGet, "/api/videos/vid-pending-1/playback", nil)
+	ownerReq.Header.Set("Authorization", "Bearer "+ownerJWT)
+	ownerW := httptest.NewRecorder()
+	r.ServeHTTP(ownerW, ownerReq)
+	if ownerW.Code != http.StatusOK {
+		t.Fatalf("owner ticket expected 200, got %d (%s)", ownerW.Code, ownerW.Body.String())
+	}
+	var ticketResp struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(ownerW.Body.Bytes(), &ticketResp); err != nil || ticketResp.Token == "" {
+		t.Fatalf("invalid ticket response: %s", ownerW.Body.String())
+	}
+
+	// Play master.m3u8 with ?token= only (simulating native player child requests)
+	tokMasterReq := httptest.NewRequest(http.MethodGet, "/api/playback/vid-pending-1/master.m3u8?token="+ticketResp.Token, nil)
+	tokMasterW := httptest.NewRecorder()
+	r.ServeHTTP(tokMasterW, tokMasterReq)
+	if tokMasterW.Code != http.StatusOK {
+		t.Fatalf("master with owner-minted token expected 200, got %d (%s)", tokMasterW.Code, tokMasterW.Body.String())
+	}
+	if !strings.Contains(tokMasterW.Body.String(), "stream_0.m3u8?token="+ticketResp.Token) {
+		t.Fatalf("master missing token propagation: %s", tokMasterW.Body.String())
+	}
+
+	// Play child stream_0.m3u8 with ?token= only
+	tokChildReq := httptest.NewRequest(http.MethodGet, "/api/playback/vid-pending-1/stream_0.m3u8?token="+ticketResp.Token, nil)
+	tokChildW := httptest.NewRecorder()
+	r.ServeHTTP(tokChildW, tokChildReq)
+	if tokChildW.Code != http.StatusOK {
+		t.Fatalf("child playlist with owner-minted token expected 200, got %d (%s)", tokChildW.Code, tokChildW.Body.String())
+	}
+
+	// Cross-video token reuse must be denied
+	crossReq := httptest.NewRequest(http.MethodGet, "/api/playback/vid-pending-2/master.m3u8?token="+ticketResp.Token, nil)
+	crossW := httptest.NewRecorder()
+	r.ServeHTTP(crossW, crossReq)
+	if crossW.Code != http.StatusForbidden {
+		t.Fatalf("cross-video token reuse expected 403, got %d", crossW.Code)
+	}
+
+	// 3. Admin can mint ticket on pending video
+	adminReq := httptest.NewRequest(http.MethodGet, "/api/videos/vid-pending-1/playback", nil)
+	adminReq.Header.Set("Authorization", "Bearer "+adminJWT)
+	adminW := httptest.NewRecorder()
+	r.ServeHTTP(adminW, adminReq)
+	if adminW.Code != http.StatusOK {
+		t.Fatalf("admin ticket expected 200, got %d (%s)", adminW.Code, adminW.Body.String())
+	}
+
+	// 4. Guest can access approved video without JWT or token
+	appReq := httptest.NewRequest(http.MethodGet, "/api/playback/vid-approved-1/master.m3u8", nil)
+	appW := httptest.NewRecorder()
+	r.ServeHTTP(appW, appReq)
+	if appW.Code != http.StatusOK {
+		t.Fatalf("approved master for guest expected 200, got %d (%s)", appW.Code, appW.Body.String())
 	}
 }

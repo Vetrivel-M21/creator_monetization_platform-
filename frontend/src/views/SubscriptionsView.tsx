@@ -1,35 +1,59 @@
 import React from 'react';
-import { Users, Bell, Check, Clock, Compass, Sparkles, Film } from 'lucide-react';
+import { Users, Bell, Check, Clock, Compass, Sparkles } from 'lucide-react';
 import type { Video } from '../types';
 import { formatDuration } from '../utils/formatters';
-import { toAbsoluteMediaUrl } from '../utils/thumbnail';
+import { VideoThumbnail } from '../components/common/VideoThumbnail';
+
+export interface SubscribedCreatorItem {
+  id: string;
+  name: string;
+  channel_name: string;
+  channel_logo: string;
+  tier: string;
+  subscribers_count: number;
+  videos_count: number;
+}
 
 interface SubscriptionsViewProps {
   videos: Video[];
+  creators?: SubscribedCreatorItem[];
+  isSignedIn?: boolean;
+  onOpenAuth?: () => void;
   onSelectVideo: (video: Video) => void;
   onNavigateTab?: (tab: string) => void;
 }
 
 export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   videos,
+  creators: creatorsProp,
+  isSignedIn = true,
+  onOpenAuth,
   onSelectVideo,
   onNavigateTab,
 }) => {
-  const creatorsMap = new Map();
-  videos.forEach((v) => {
-    const handle = v.creatorHandle || v.creator_name || 'creator';
-    if (!creatorsMap.has(handle)) {
-      creatorsMap.set(handle, {
-        name: v.creatorName || v.creator_name || 'Aura Creator',
-        handle: handle,
-        avatar: v.creatorAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${handle}`,
-        videosCount: 0,
-      });
-    }
-    creatorsMap.get(handle).videosCount++;
-  });
-
-  const creators = Array.from(creatorsMap.values());
+  const creators = creatorsProp && creatorsProp.length > 0
+    ? creatorsProp.map((c) => ({
+        name: c.channel_name || c.name || 'Aura Creator',
+        handle: c.name.toLowerCase().replace(/\s+/g, '_'),
+        avatar: c.channel_logo || `https://api.dicebear.com/7.x/bottts/svg?seed=${c.id}`,
+        videosCount: c.videos_count,
+      }))
+    : (() => {
+        const creatorsMap = new Map();
+        videos.forEach((v) => {
+          const key = v.user_id || v.creatorId || v.creatorHandle || v.creator_name || 'creator';
+          if (!creatorsMap.has(key)) {
+            creatorsMap.set(key, {
+              name: v.creatorName || v.creator_name || 'Aura Creator',
+              handle: v.creatorHandle || key,
+              avatar: v.creatorAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${key}`,
+              videosCount: 0,
+            });
+          }
+          creatorsMap.get(key).videosCount++;
+        });
+        return Array.from(creatorsMap.values());
+      })();
 
   return (
     <div className="flex flex-col gap-6 pb-24 max-w-7xl mx-auto animate-fade-in">
@@ -105,12 +129,23 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             <Users size={24} />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-[#0F172A]">No followed creators yet</h3>
+            <h3 className="text-sm font-bold text-[#0F172A]">
+              {isSignedIn ? 'No followed creators yet' : 'Sign in to view your subscriptions'}
+            </h3>
             <p className="text-xs text-[#64748B] font-normal">
-              Follow talented creators while browsing or watching videos to receive notifications and see their latest uploads here.
+              {isSignedIn
+                ? 'Follow talented creators while browsing or watching videos to receive notifications and see their latest uploads here.'
+                : 'Your subscribed creators and their latest releases sync across web and mobile once you sign in.'}
             </p>
           </div>
-          {onNavigateTab && (
+          {!isSignedIn && onOpenAuth ? (
+            <button
+              onClick={onOpenAuth}
+              className="btn-primary-pill inline-flex items-center gap-2 px-5 py-2 text-xs font-bold"
+            >
+              <span>Sign In</span>
+            </button>
+          ) : onNavigateTab && (
             <button
               onClick={() => onNavigateTab('discover')}
               className="btn-primary-pill inline-flex items-center gap-2 px-5 py-2 text-xs font-bold"
@@ -151,21 +186,10 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                 className="group cursor-pointer overflow-hidden flex flex-col rounded-2xl bg-[#FFFFFF] border border-[#DCE7F6] hover:border-[#BFDBFE] shadow-sm hover:shadow-md transition-all duration-300"
               >
                 <div className="relative aspect-video bg-[#E0EDFF]/30 overflow-hidden">
-                  {toAbsoluteMediaUrl(video.thumbnailUrl || video.thumbnail_url) ? (
-                    <img
-                      src={toAbsoluteMediaUrl(video.thumbnailUrl || video.thumbnail_url)}
-                      alt={video.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[#64748B] bg-slate-50">
-                      <Film size={26} className="text-[#94A3B8]" />
-                      <span className="text-[11px] font-medium text-[#94A3B8] mt-1">AURA Media</span>
-                    </div>
-                  )}
+                  <VideoThumbnail
+                    video={video}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  />
                   <div className="absolute bottom-2.5 right-2.5 bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] font-mono text-white border border-white/10">
                     {formatDuration(video.duration_minutes, video.duration)}
                   </div>

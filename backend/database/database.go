@@ -174,6 +174,18 @@ func createTables(driver string) error {
 			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+		CREATE TABLE IF NOT EXISTS subscriptions (
+			id VARCHAR(64) PRIMARY KEY,
+			subscriber_id VARCHAR(64) NOT NULL,
+			creator_id VARCHAR(64) NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE KEY uq_sub_pair (subscriber_id, creator_id),
+			KEY idx_sub_subscriber (subscriber_id),
+			KEY idx_sub_creator (creator_id),
+			FOREIGN KEY(subscriber_id) REFERENCES users(id) ON DELETE CASCADE,
+			FOREIGN KEY(creator_id) REFERENCES users(id) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 		CREATE TABLE IF NOT EXISTS wallet_transactions (
 			id VARCHAR(64) PRIMARY KEY,
 			user_id VARCHAR(64) NOT NULL,
@@ -444,6 +456,14 @@ func createTables(driver string) error {
 			blocked_user_id TEXT NOT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY (user_id, blocked_user_id)
+		);
+
+		CREATE TABLE IF NOT EXISTS subscriptions (
+			id TEXT PRIMARY KEY,
+			subscriber_id TEXT NOT NULL,
+			creator_id TEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (subscriber_id, creator_id)
 		);
 		`
 	}

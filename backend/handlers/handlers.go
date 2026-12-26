@@ -906,30 +906,50 @@ func ListComments(w http.ResponseWriter, r *http.Request) {
 }
 
 func CreateComment(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r)
+	if claims == nil || claims.UserID == "" {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	videoID := chi.URLParam(r, "id")
 	var req struct {
-		UserID   string `json:"user_id"`
 		UserName string `json:"user_name"`
 		Content  string `json:"content"`
+		Text     string `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
 
 	content := strings.TrimSpace(req.Content)
 	if content == "" {
-		http.Error(w, `{"error":"comment cannot be empty"}`, http.StatusBadRequest)
+		content = strings.TrimSpace(req.Text)
+	}
+	if content == "" {
+		jsonError(w, http.StatusBadRequest, "comment cannot be empty")
+		return
+	}
+	if len(content) > 1000 {
+		jsonError(w, http.StatusBadRequest, "comment must be under 1000 characters")
 		return
 	}
 
-	userName := req.UserName
+	var videoExists int
+	if err := database.DB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM videos WHERE id = ?", videoID).Scan(&videoExists); err != nil || videoExists == 0 {
+		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+
+	userID := claims.UserID
+	var userName string
+	_ = database.DB.QueryRowContext(r.Context(), "SELECT name FROM users WHERE id = ?", userID).Scan(&userName)
+	if strings.TrimSpace(userName) == "" {
+		userName = strings.TrimSpace(req.UserName)
+	}
 	if userName == "" {
 		userName = "Community Creator"
-	}
-	userID := req.UserID
-	if userID == "" {
-		userID = "guest"
 	}
 
 	commentID := randomID("cmt")
@@ -941,7 +961,7 @@ func CreateComment(w http.ResponseWriter, r *http.Request) {
 	`, commentID, videoID, userID, userName, content, now)
 
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to save comment: %v"}`, err), http.StatusInternalServerError)
+		jsonError(w, http.StatusInternalServerError, fmt.Sprintf("failed to save comment: %v", err))
 		return
 	}
 
