@@ -599,20 +599,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <div className="text-3xl font-extrabold font-mono tracking-tight text-[#0F172A] mt-1">
                   ₹{(walletData?.availableBalance ?? wallet?.availableBalance ?? 250).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </div>
-                <p className="text-[11px] text-emerald-700 font-mono mt-1 flex items-center gap-1">
-                  <CheckCircle2 size={12} />
-                  <span>Withdrawable via IMPS/NEFT</span>
-                </p>
+                {walletData?.payoutUnlocked && (
+                  <p className="text-[11px] text-emerald-700 font-mono mt-1 flex items-center gap-1">
+                    <CheckCircle2 size={12} />
+                    <span>Available for manual settlement</span>
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                <button
-                  onClick={onOpenWithdraw}
-                  className="btn-primary-pill flex-1 py-2 text-xs font-semibold shadow-xs cursor-pointer inline-flex items-center justify-center gap-1.5"
-                >
-                  <ArrowDownRight size={14} />
-                  <span>Withdraw</span>
-                </button>
-              </div>
+              {walletData?.payoutUnlocked && (
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    onClick={onOpenWithdraw}
+                    className="btn-primary-pill flex-1 py-2 text-xs font-semibold shadow-xs cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ArrowDownRight size={14} />
+                    <span>Withdraw</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* 2. Lifetime Earnings */}
@@ -653,30 +657,32 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </div>
             </div>
 
-            {/* 4. Pending Withdrawals */}
-            <div className="p-6 rounded-3xl bg-white border border-[#DCE7F6] shadow-sm flex flex-col justify-between gap-4">
-              <div>
-                <div className="text-[11px] uppercase font-mono font-semibold tracking-wider text-[#64748B]">
-                  Pending Settlements
+            {/* 4. Pending Withdrawals — hidden until first milestone unlocks payouts */}
+            {walletData?.payoutUnlocked && (
+              <div className="p-6 rounded-3xl bg-white border border-[#DCE7F6] shadow-sm flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-[11px] uppercase font-mono font-semibold tracking-wider text-[#64748B]">
+                    Pending Settlements
+                  </div>
+                  <div className="text-3xl font-extrabold font-mono tracking-tight text-[#0F172A] mt-1">
+                    ₹{(walletData?.pendingWithdrawals ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  </div>
+                  <p className="text-[11px] text-amber-700 font-mono mt-1 flex items-center gap-1">
+                    <Clock size={12} />
+                    <span>Awaiting admin settlement</span>
+                  </p>
                 </div>
-                <div className="text-3xl font-extrabold font-mono tracking-tight text-[#0F172A] mt-1">
-                  ₹{(walletData?.pendingWithdrawals ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                <div className="pt-2 border-t border-slate-100">
+                  <button
+                    onClick={onOpenKYC}
+                    className="btn-secondary-pill w-full py-2 text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck size={14} className={walletData?.kycVerified ? 'text-emerald-500' : 'text-amber-500'} />
+                    <span>{walletData?.kycVerified ? 'KYC Verified ✓' : 'Verify Bank KYC'}</span>
+                  </button>
                 </div>
-                <p className="text-[11px] text-amber-700 font-mono mt-1 flex items-center gap-1">
-                  <Clock size={12} />
-                  <span>Bank settlement in-transit</span>
-                </p>
               </div>
-              <div className="pt-2 border-t border-slate-100">
-                <button
-                  onClick={onOpenKYC}
-                  className="btn-secondary-pill w-full py-2 text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5"
-                >
-                  <ShieldCheck size={14} className={walletData?.kycVerified ? 'text-emerald-500' : 'text-amber-500'} />
-                  <span>{walletData?.kycVerified ? 'KYC Verified ✓' : 'Verify Bank KYC'}</span>
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Bank KYC Status Banner */}

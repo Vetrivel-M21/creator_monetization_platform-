@@ -101,7 +101,7 @@ func createTables(driver string) error {
 			role VARCHAR(20) NOT NULL DEFAULT 'user',
 			tier VARCHAR(20) NOT NULL DEFAULT 'silver',
 			is_active BOOLEAN NOT NULL DEFAULT TRUE,
-			wallet_amount DECIMAL(12, 2) NOT NULL DEFAULT 250.00,
+			wallet_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
 			age INT DEFAULT 0,
 			channel_name VARCHAR(255),
 			channel_logo TEXT,
@@ -292,7 +292,7 @@ func createTables(driver string) error {
 			role TEXT NOT NULL DEFAULT 'user',
 			tier TEXT NOT NULL DEFAULT 'silver',
 			is_active INTEGER NOT NULL DEFAULT 1,
-			wallet_amount REAL NOT NULL DEFAULT 250.0,
+			wallet_amount REAL NOT NULL DEFAULT 0.0,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL
 		);
@@ -566,30 +566,31 @@ func seedCategories() {
 
 func seedInitialData(driver string) {
 	now := time.Now()
-	// Dynamic bcrypt hash for 'admin123'
-	hashBytes, _ := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
-	adminHash := string(hashBytes)
-
-	// Ensure the initial production root administrator account (admin@armss.com / admin123) exists
+	// Create initial root administrator only when absent; never overwrite an existing password.
 	var adminCount int
 	_ = DB.QueryRow("SELECT COUNT(*) FROM users WHERE LOWER(TRIM(email)) = 'admin@armss.com'").Scan(&adminCount)
 	if adminCount == 0 {
-		// Clean up any stale row with conflicting ID or mobile
-		_, _ = DB.Exec("DELETE FROM users WHERE id = 'admin-01' OR LOWER(TRIM(email)) = 'admin@armss.com'")
-		_, _ = DB.Exec("UPDATE users SET mobile = NULL WHERE mobile = '9876543210'")
-
-		_, err := DB.Exec(`
-			INSERT INTO users (id, email, mobile, age, password_hash, name, channel_name, channel_logo, channel_description, role, tier, is_active, account_status, wallet_amount, silver_reward_paid, gold_reward_paid, diamond_reward_paid, created_at, updated_at)
-			VALUES ('admin-01', 'admin@armss.com', '9876543210', 32, ?, 'ARMSS Administrator', 'ARMSS Media Official', 'https://api.dicebear.com/7.x/bottts/svg?seed=admin', 'Official platform moderation & administration.', 'admin', 'diamond', 1, 'active', 0.0, 1, 1, 1, ?, ?)
-		`, adminHash, now, now)
-		if err != nil {
-			log.Printf("[Database] FAILED to seed admin account: %v", err)
-		} else {
-			log.Println("[Database] ✓ Production admin account created: admin@armss.com")
+		initialAdminPass := strings.TrimSpace(os.Getenv("INITIAL_ADMIN_PASSWORD"))
+		if initialAdminPass == "" {
+			if strings.EqualFold(os.Getenv("APP_ENV"), "production") {
+				log.Println("[Database] WARNING: INITIAL_ADMIN_PASSWORD not set; skipping automatic root admin seed in production.")
+			} else {
+				initialAdminPass = "admin123"
+				log.Println("[Database] WARNING: Seeding dev admin (admin@armss.com) with default dev password.")
+			}
 		}
-	} else {
-		// Ensure admin status is active, role is admin, and password matches admin123
-		_, _ = DB.Exec("UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, account_status = 'active' WHERE LOWER(TRIM(email)) = 'admin@armss.com'", adminHash)
+		if initialAdminPass != "" {
+			hashBytes, _ := bcrypt.GenerateFromPassword([]byte(initialAdminPass), bcrypt.DefaultCost)
+			_, err := DB.Exec(`
+				INSERT INTO users (id, email, mobile, age, password_hash, name, channel_name, channel_logo, channel_description, role, tier, is_active, account_status, wallet_amount, silver_reward_paid, gold_reward_paid, diamond_reward_paid, created_at, updated_at)
+				VALUES ('admin-01', 'admin@armss.com', NULL, 32, ?, 'ARMSS Administrator', 'ARMSS Media Official', 'https://api.dicebear.com/7.x/bottts/svg?seed=admin', 'Official platform moderation & administration.', 'admin', 'diamond', 1, 'active', 0.0, 1, 1, 1, ?, ?)
+			`, string(hashBytes), now, now)
+			if err != nil {
+				log.Printf("[Database] FAILED to seed admin account: %v", err)
+			} else {
+				log.Println("[Database] ✓ Root admin account created: admin@armss.com")
+			}
+		}
 	}
 
 	// Purge all default sample/testing dummy records for clean production start
@@ -611,6 +612,10 @@ func seedInitialData(driver string) {
 		if revErr != nil {
 			log.Printf("[Database] Note: Could not seed Play Store reviewer account: %v", revErr)
 		} else {
+			_, _ = DB.Exec(`
+				INSERT INTO wallet_transactions (id, user_id, amount, type, description, balance_after, created_at)
+				VALUES ('tx-reviewer-welcome', 'usr-playstore-reviewer', 250.0, 'credit_welcome_bonus', 'First-time registration welcome bonus', 250.0, ?)
+			`, now)
 			log.Printf("[Database] ✓ Play Store reviewer test account ready: %s", reviewerEmail)
 		}
 	}

@@ -524,15 +524,17 @@ export function App() {
         }}
       />
 
-      <WithdrawModal
-        isOpen={isWithdrawOpen}
-        availableBalance={wallet?.availableBalance ?? 0}
-        onClose={() => setIsWithdrawOpen(false)}
-        onSuccess={() => {
-          showToast('Payout transfer initiated!');
-          loadWalletAndQuotas();
-        }}
-      />
+      {wallet?.payoutUnlocked && (
+        <WithdrawModal
+          isOpen={isWithdrawOpen}
+          availableBalance={wallet?.availableBalance ?? 0}
+          onClose={() => setIsWithdrawOpen(false)}
+          onSuccess={() => {
+            showToast('Payout request submitted for admin approval.');
+            loadWalletAndQuotas();
+          }}
+        />
+      )}
 
       <SupportChatModal
         isOpen={isSupportOpen}

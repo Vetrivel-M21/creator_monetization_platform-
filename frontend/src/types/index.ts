@@ -250,6 +250,7 @@ export interface WalletBalance {
   welcomeCredit: number;
   approvedEarnings: number;
   kycVerified: boolean;
+  payoutUnlocked?: boolean;
   kycBank?: string;
   kycAccount?: string;
   totalLifetimeEarnings?: number;

@@ -20,6 +20,7 @@ import (
 	"creator-monetization-backend/logger"
 	"creator-monetization-backend/middleware"
 	"creator-monetization-backend/models"
+	kycCrypto "creator-monetization-backend/services/crypto"
 	emailService "creator-monetization-backend/services/email"
 	"creator-monetization-backend/services/playback"
 	"creator-monetization-backend/services/push"
@@ -34,6 +35,10 @@ func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+func jsonError(w http.ResponseWriter, status int, message string) {
+	jsonResponse(w, status, map[string]string{"error": message})
 }
 
 func randomID(prefix string) string {
@@ -89,7 +94,8 @@ func SendEmailOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	otpMutex.Unlock()
 
-	logger.LogAction("system", "otp_dispatched", email, fmt.Sprintf("Verification code: %s", code))
+	// Never log OTP verification codes.
+	logger.LogAction("system", "otp_dispatched", email, "Verification code dispatched")
 
 	// Dispatch email asynchronously via Bird API
 	go func(targetEmail, targetCode string) {
@@ -98,19 +104,11 @@ func SendEmailOTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}(email, code)
 
-	resp := map[string]interface{}{
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"status":  "success",
-		"message": fmt.Sprintf("6-digit verification code sent to %s via ARMSS Gateway", email),
+		"message": fmt.Sprintf("6-digit verification code sent to %s", email),
 		"email":   email,
-	}
-
-	// In production, real OTP is sent to the user's email.
-	// Only for the designated platform administrator (admin@armss.com), include demo_otp for administrative access.
-	if email == "admin@armss.com" {
-		resp["demo_otp"] = code
-	}
-
-	jsonResponse(w, http.StatusOK, resp)
+	})
 }
 
 func ForgotPassword(w http.ResponseWriter, r *http.Request) {
@@ -308,21 +306,13 @@ func VerifyEmailOTP(w http.ResponseWriter, r *http.Request) {
 	otpMutex.Lock()
 	record, exists := otpStore[email]
 	isValidOTP := exists && !time.Now().After(record.ExpiresAt) && record.Code == otp
-	if !isValidOTP && email == "admin@armss.com" && (otp == "123456" || (exists && record.Code == otp)) {
-		isValidOTP = true
-	}
 	if !isValidOTP {
 		otpMutex.Unlock()
-		http.Error(w, `{"error":"invalid or expired OTP verification code"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "invalid or expired OTP verification code")
 		return
 	}
-	record.Verified = true
-	otpStore[email] = record
+	delete(otpStore, email)
 	otpMutex.Unlock()
-
-	if email == "admin@armss.com" {
-		ensureAdminUser(r.Context())
-	}
 
 	// 1. Explicitly check whether this user already exists in users table
 	var userCount int
@@ -430,10 +420,6 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	}
 	cleanEmail := strings.ToLower(cleanId)
 
-	if cleanEmail == "admin@armss.com" {
-		ensureAdminUser(r.Context())
-	}
-
 	var u models.User
 	var storedHash string
 	var silverPaidInt, goldPaidInt, diamondPaidInt, activeInt int
@@ -463,8 +449,8 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if err != nil {
-		logger.ErrorLogger.Printf("[Login] Error looking up user %s: %v", cleanId, err)
-		http.Error(w, fmt.Sprintf(`{"error":"invalid credentials: %v"}`, err), http.StatusUnauthorized)
+		logger.ErrorLogger.Printf("[Login] User lookup failed for %s: %v", cleanId, err)
+		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
@@ -487,15 +473,8 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		u.DiamondRewardPaidAt = &t
 	}
 
-	validPassword := false
-	if bcryptErr := bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(req.Password)); bcryptErr == nil {
-		validPassword = true
-	} else if cleanEmail == "admin@armss.com" && (req.Password == "admin123" || req.Password == "Admin@123" || req.Password == "Admin123" || req.Password == "admin@123") {
-		validPassword = true
-	}
-
-	if !validPassword {
-		http.Error(w, `{"error":"invalid credentials"}`, http.StatusUnauthorized)
+	if bcryptErr := bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(req.Password)); bcryptErr != nil {
+		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
@@ -612,21 +591,34 @@ func Register(w http.ResponseWriter, r *http.Request) {
 		emailVal = email
 	}
 
-	_, err = database.DB.ExecContext(r.Context(), `
+	tx, err := database.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to create account")
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO users (id, email, mobile, age, password_hash, name, channel_name, channel_logo, channel_description, role, tier, is_active, account_status, wallet_amount, silver_reward_paid, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', 'silver', 1, 'pending_approval', ?, 0, ?, ?)
-	`, userID, emailVal, mobileVal, req.Age, string(hashedPassword), name, channelName, defaultAvatar, req.ChannelDescription, welcomeBonus, now, now)
-
-	if err != nil {
-		http.Error(w, `{"error":"user with this email or mobile already exists"}`, http.StatusConflict)
+	`, userID, emailVal, mobileVal, req.Age, string(hashedPassword), name, channelName, defaultAvatar, req.ChannelDescription, welcomeBonus, now, now); err != nil {
+		jsonError(w, http.StatusConflict, "user with this email or mobile already exists")
 		return
 	}
 
-	// Record Welcome Bonus in ledger
-	_, _ = database.DB.ExecContext(r.Context(), `
+	// Explicitly credit Welcome Bonus once with matching ledger entry inside the signup transaction.
+	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO wallet_transactions (id, user_id, amount, type, description, balance_after, created_at)
 		VALUES (?, ?, ?, 'credit_welcome_bonus', 'First-time registration welcome bonus', ?, ?)
-	`, randomID("tx"), userID, welcomeBonus, welcomeBonus, now)
+	`, randomID("tx"), userID, welcomeBonus, welcomeBonus, now); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to initialize wallet")
+		return
+	}
+
+	if err := tx.Commit(); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to finalize registration")
+		return
+	}
 
 	u := models.User{
 		ID:                 userID,
@@ -2264,24 +2256,37 @@ func UpdateProfile(w http.ResponseWriter, r *http.Request) {
 func UploadChannelLogo(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetUserFromContext(r)
 	if claims == nil || claims.UserID == "" {
-		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
-	_ = r.ParseMultipartForm(10 << 20) // 10MB limit
+	r.Body = http.MaxBytesReader(w, r.Body, 5<<20) // 5MB strict limit
+	if err := r.ParseMultipartForm(5 << 20); err != nil {
+		jsonError(w, http.StatusBadRequest, "logo upload must be 5MB or smaller")
+		return
+	}
 	file, handler, err := r.FormFile("logo")
 	if err != nil {
 		file, handler, err = r.FormFile("file")
 	}
 	if err != nil {
-		http.Error(w, `{"error":"file is required (field 'logo' or 'file')"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "file is required (field 'logo' or 'file')")
 		return
 	}
 	defer file.Close()
 
+	// Reject SVG/HTML to eliminate stored XSS on same-origin /logos/.
 	ext := strings.ToLower(filepath.Ext(handler.Filename))
-	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" && ext != ".svg" {
-		http.Error(w, `{"error":"invalid file type. Allowed: jpg, jpeg, png, webp, svg"}`, http.StatusBadRequest)
+	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
+		jsonError(w, http.StatusBadRequest, "invalid file type. Allowed: jpg, jpeg, png, webp")
+		return
+	}
+
+	sniffBuf := make([]byte, 512)
+	n, _ := file.Read(sniffBuf)
+	detected := http.DetectContentType(sniffBuf[:n])
+	if !strings.HasPrefix(detected, "image/jpeg") && !strings.HasPrefix(detected, "image/png") && !strings.HasPrefix(detected, "image/webp") {
+		jsonError(w, http.StatusBadRequest, "uploaded file is not a valid raster image")
 		return
 	}
 
@@ -2291,20 +2296,23 @@ func UploadChannelLogo(w http.ResponseWriter, r *http.Request) {
 
 	dst, err := os.Create(dstPath)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to save file: %v"}`, err), http.StatusInternalServerError)
+		jsonError(w, http.StatusInternalServerError, "failed to save logo file")
 		return
 	}
 	defer dst.Close()
 
-	if _, err := io.Copy(dst, file); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to copy file: %v"}`, err), http.StatusInternalServerError)
+	if _, err := dst.Write(sniffBuf[:n]); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to write logo file")
+		return
+	}
+	if _, err := io.Copy(dst, io.LimitReader(file, 5<<20)); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to write logo file")
 		return
 	}
 
 	logoURL := "/logos/" + filename
-	_, err = database.DB.ExecContext(r.Context(), "UPDATE users SET channel_logo = ?, updated_at = ? WHERE id = ?", logoURL, time.Now(), claims.UserID)
-	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to update logo in database: %v"}`, err), http.StatusInternalServerError)
+	if _, err := database.DB.ExecContext(r.Context(), "UPDATE users SET channel_logo = ?, updated_at = ? WHERE id = ?", logoURL, time.Now(), claims.UserID); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to update logo in database")
 		return
 	}
 
@@ -2317,16 +2325,26 @@ func UploadChannelLogo(w http.ResponseWriter, r *http.Request) {
 }
 
 func GetWallet(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r)
+	if claims == nil || claims.UserID == "" {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	userID := chi.URLParam(r, "id")
 	if userID == "me" || userID == "" {
-		if claims := middleware.GetUserFromContext(r); claims != nil && claims.UserID != "" {
-			userID = claims.UserID
-		}
+		userID = claims.UserID
 	}
+	// Prevent IDOR: only owner or administrator can inspect a wallet.
+	if userID != claims.UserID && claims.Role != models.RoleAdmin {
+		jsonError(w, http.StatusForbidden, "forbidden: cannot access another user's wallet")
+		return
+	}
+
 	var balance float64
 	err := database.DB.QueryRowContext(r.Context(), "SELECT wallet_amount FROM users WHERE id = ?", userID).Scan(&balance)
 	if err != nil {
-		http.Error(w, `{"error":"user not found"}`, http.StatusNotFound)
+		jsonError(w, http.StatusNotFound, "user not found")
 		return
 	}
 
@@ -2347,16 +2365,15 @@ func GetWallet(w http.ResponseWriter, r *http.Request) {
 	_ = database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE user_id = ? AND type LIKE '%video%'", userID).Scan(&videoRoyalties)
 	_ = database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE user_id = ? AND type LIKE '%welcome%'", userID).Scan(&welcomeBonus)
 
-	// KYC status check
+	// KYC status check (decrypt + mask before responding)
 	var isKYCVerified bool
 	var kycBank, kycAccount string
 	_ = database.DB.QueryRowContext(r.Context(), `
 		SELECT is_verified, COALESCE(bank_name, ''), COALESCE(bank_account, '')
 		FROM user_kyc WHERE user_id = ?
 	`, userID).Scan(&isKYCVerified, &kycBank, &kycAccount)
-	if len(kycAccount) > 4 {
-		kycAccount = strings.Repeat("*", len(kycAccount)-4) + kycAccount[len(kycAccount)-4:]
-	}
+	plainKycAccount, _ := kycCrypto.Decrypt(kycAccount)
+	kycAccount = kycCrypto.MaskBankAccount(plainKycAccount)
 
 	// 2. Build Filtered Query for Transactions and Period Sums
 	txQuery := "SELECT id, user_id, amount, type, description, balance_after, created_at FROM wallet_transactions WHERE user_id = ?"
@@ -2417,6 +2434,8 @@ func GetWallet(w http.ResponseWriter, r *http.Request) {
 		txs = []models.WalletTransaction{}
 	}
 
+	payoutUnlocked := isPayoutUnlocked(r.Context(), userID)
+
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"user_id":                 userID,
 		"balance":                 balance,
@@ -2425,6 +2444,7 @@ func GetWallet(w http.ResponseWriter, r *http.Request) {
 		"pending_withdrawals":     pendingWithdrawals,
 		"period_earnings":         periodEarnings,
 		"period_withdrawals":      periodWithdrawals,
+		"payout_unlocked":         payoutUnlocked,
 		"kyc_verified":            isKYCVerified,
 		"kyc_bank":                kycBank,
 		"kyc_account":             kycAccount,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"creator-monetization-backend/handlers"
 	"creator-monetization-backend/logger"
 	"creator-monetization-backend/middleware"
+	kycCrypto "creator-monetization-backend/services/crypto"
 	"creator-monetization-backend/services/playback"
 	"creator-monetization-backend/services/push"
 	"creator-monetization-backend/services/transcode"
@@ -22,9 +24,15 @@ import (
 )
 
 func main() {
-	// 1. Initialize Logger
+	// 1. Initialize Logger & validate security secrets
 	logger.InitLogger()
 	log.Println("[CreatorPlatform] Starting application...")
+	if err := middleware.ValidateJWTSecret(); err != nil {
+		log.Fatalf("[CreatorPlatform] Fatal config error: %v", err)
+	}
+	if err := kycCrypto.ValidateKeyAtStartup(); err != nil {
+		log.Fatalf("[CreatorPlatform] Fatal KYC encryption config error: %v", err)
+	}
 
 	// 2. Initialize Database (MySQL with SQLite automatic fallback)
 	db, err := database.InitDatabase()
@@ -55,19 +63,37 @@ func main() {
 	r.Use(chiMiddleware.RealIP)
 	r.Use(chiMiddleware.Recoverer)
 	r.Use(middleware.RequestLogger)
+	r.Use(middleware.SecurityHeaders)
 
-	// Cross-Origin Resource Sharing (CORS)
+	rl := middleware.NewRateLimiter()
+
+	// Cross-Origin Resource Sharing (CORS) — strict allowlist
+	allowedOrigins := map[string]bool{
+		"https://entertainment.aurapictures.online": true,
+		"http://localhost:5173":                     true,
+		"http://localhost:2085":                     true,
+		"http://127.0.0.1:5173":                     true,
+		"http://127.0.0.1:2085":                     true,
+	}
+	if extra := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); extra != "" {
+		for _, o := range strings.Split(extra, ",") {
+			o = strings.TrimRight(strings.TrimSpace(o), "/")
+			if o != "" {
+				allowedOrigins[o] = true
+			}
+		}
+	}
+
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			origin := req.Header.Get("Origin")
-			if origin != "" {
+			origin := strings.TrimRight(strings.TrimSpace(req.Header.Get("Origin")), "/")
+			if origin != "" && allowedOrigins[origin] {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
-			} else {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
+				w.Header().Add("Vary", "Origin")
 			}
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH")
-			
+
 			reqHeaders := req.Header.Get("Access-Control-Request-Headers")
 			if reqHeaders != "" {
 				w.Header().Set("Access-Control-Allow-Headers", reqHeaders)
@@ -78,6 +104,10 @@ func main() {
 			w.Header().Set("Access-Control-Max-Age", "86400")
 
 			if req.Method == http.MethodOptions {
+				if origin != "" && !allowedOrigins[origin] {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
 				w.WriteHeader(http.StatusOK)
 				return
 			}
@@ -85,17 +115,15 @@ func main() {
 		})
 	})
 
-	// Static Assets (Thumbnails, Channel Logos & Direct Masters)
+	// Static Assets (Thumbnails & Channel Logos only; raw masters & HLS go strictly through /api/playback/)
 	r.Handle("/thumbnails/*", http.StripPrefix("/thumbnails", http.FileServer(http.Dir("data/thumbnails"))))
 	r.Handle("/logos/*", http.StripPrefix("/logos", http.FileServer(http.Dir("data/logos"))))
-	r.Handle("/data/masters/*", http.StripPrefix("/data/masters", http.FileServer(http.Dir("data/masters"))))
-	r.Handle("/data/hls/*", http.StripPrefix("/data/hls", http.FileServer(http.Dir("data/hls"))))
 
-	// Root-level Playback Routes (for direct /playback proxy support)
-	r.Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
-	r.Head("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
-	r.Get("/playback/{id}/{file}", playback.ServeSegmentFile)
-	r.Head("/playback/{id}/{file}", playback.ServeSegmentFile)
+	// Root-level Playback Routes (for direct /playback proxy support; approved-only for guests)
+	r.With(middleware.OptionalAuth).Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
+	r.With(middleware.OptionalAuth).Head("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
+	r.With(middleware.OptionalAuth).Get("/playback/{id}/{file}", playback.ServeSegmentFile)
+	r.With(middleware.OptionalAuth).Head("/playback/{id}/{file}", playback.ServeSegmentFile)
 
 	// 4. API Routes
 	r.Route("/api", func(r chi.Router) {
@@ -108,15 +136,14 @@ func main() {
 		// Push Notifications Subsystem (FCM)
 		pushHandler.RegisterRoutes(r)
 
-		// Public Auth
-		r.Post("/auth/login", handlers.Login)
-		r.Post("/auth/register", handlers.Register)
-		r.Post("/auth/send-otp", handlers.SendEmailOTP)
-		r.Post("/auth/verify-otp", handlers.VerifyEmailOTP)
-		r.Post("/auth/forgot-password", handlers.ForgotPassword)
-		r.Post("/auth/reset-password", handlers.ResetPassword)
-		r.Post("/auth/google", handlers.GoogleLogin)
-		r.Post("/public/delete-account", handlers.PublicDeleteAccount)
+		// Public Auth (rate limited; Google Sign-In intentionally removed)
+		r.With(rl.Limit("login", 10, time.Minute)).Post("/auth/login", handlers.Login)
+		r.With(rl.Limit("register", 10, time.Hour)).Post("/auth/register", handlers.Register)
+		r.With(rl.Limit("otp_send", 5, 10*time.Minute)).Post("/auth/send-otp", handlers.SendEmailOTP)
+		r.With(rl.Limit("otp_verify", 10, 10*time.Minute)).Post("/auth/verify-otp", handlers.VerifyEmailOTP)
+		r.With(rl.Limit("forgot", 5, time.Hour)).Post("/auth/forgot-password", handlers.ForgotPassword)
+		r.With(rl.Limit("reset", 10, time.Hour)).Post("/auth/reset-password", handlers.ResetPassword)
+		r.With(rl.Limit("del_pub", 5, time.Hour)).Post("/public/delete-account", handlers.PublicDeleteAccount)
 
 		// User Profile, Account Deletion & Creator Branding (Protected)
 		r.With(middleware.RequireAuth).Get("/user/profile", handlers.GetProfile)
@@ -131,24 +158,24 @@ func main() {
 
 		// Public Videos & Feed
 		r.Get("/videos", handlers.ListVideos)
-		r.With(middleware.RequireAuth).Get("/videos/{id}/playback", playback.GetPlaybackTicket)
+		r.With(middleware.OptionalAuth).Get("/videos/{id}/playback", playback.GetPlaybackTicket)
 		r.With(middleware.RequireAuth).Post("/videos", handlers.CreateVideo)
-		r.With(middleware.RequireAuth).Post("/videos/upload", handlers.UploadVideo)
-		r.Post("/videos/{id}/like", handlers.LikeVideo)
-		r.Post("/videos/{id}/share", handlers.ShareVideo)
-		r.Post("/videos/{id}/view", handlers.ViewVideo)
+		r.With(middleware.RequireAuth, rl.Limit("upload", 15, time.Hour)).Post("/videos/upload", handlers.UploadVideo)
+		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/like", handlers.LikeVideo)
+		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/share", handlers.ShareVideo)
+		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/view", handlers.ViewVideo)
 		r.Get("/videos/{id}/comments", handlers.ListComments)
-		r.Post("/videos/{id}/comments", handlers.CreateComment)
+		r.With(middleware.RequireAuth, rl.Limit("comment", 20, time.Minute)).Post("/videos/{id}/comments", handlers.CreateComment)
 
-		// Adaptive Bitrate HLS Playback Engine (fMP4 CMAF Streaming)
-		r.Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
-		r.Head("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
-		r.Get("/playback/{id}/{file}", playback.ServeSegmentFile)
-		r.Head("/playback/{id}/{file}", playback.ServeSegmentFile)
+		// Adaptive Bitrate HLS Playback Engine (approved-only for guests; owner/admin for pending)
+		r.With(middleware.OptionalAuth).Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
+		r.With(middleware.OptionalAuth).Head("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
+		r.With(middleware.OptionalAuth).Get("/playback/{id}/{file}", playback.ServeSegmentFile)
+		r.With(middleware.OptionalAuth).Head("/playback/{id}/{file}", playback.ServeSegmentFile)
 
-		// Wallet & Payouts (Protected)
+		// Wallet & Manual Payouts (Protected; payout gated by first milestone)
 		r.With(middleware.RequireAuth).Get("/wallet/{id}", handlers.GetWallet)
-		r.With(middleware.RequireAuth).Post("/wallet/withdraw", handlers.RequestWithdrawal)
+		r.With(middleware.RequireAuth, rl.Limit("withdraw", 10, time.Hour)).Post("/wallet/withdraw", handlers.RequestWithdrawal)
 
 		// Creator Monetization Eligibility & Quotas
 		r.With(middleware.RequireAuth).Get("/creator/eligibility", handlers.GetCreatorEligibility)
@@ -192,6 +219,7 @@ func main() {
 			r.Put("/categories/{id}", handlers.AdminUpdateCategory)
 			r.Delete("/categories/{id}", handlers.AdminDeleteCategory)
 			r.Get("/kyc", handlers.AdminListKYC)
+			r.Get("/kyc/{id}/reveal", handlers.AdminRevealKYC)
 			r.Put("/kyc/{id}/verify", handlers.AdminVerifyKYC)
 			r.Get("/payouts", handlers.AdminListPayouts)
 			r.Put("/payouts/{id}/settle", handlers.AdminSettlePayout)

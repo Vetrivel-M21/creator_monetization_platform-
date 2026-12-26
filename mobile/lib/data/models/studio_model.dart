@@ -86,6 +86,7 @@ class CreatorStudioModel {
   final String kycAccount;
   final String kycIfsc;
   final bool silverRewardPaid;
+  final bool payoutUnlocked;
   final int totalApprovedVideos;
   final double totalLifetimeEarnings;
   final double periodEarnings;
@@ -115,6 +116,7 @@ class CreatorStudioModel {
     this.kycAccount = '',
     this.kycIfsc = '',
     required this.silverRewardPaid,
+    this.payoutUnlocked = false,
     required this.totalApprovedVideos,
     this.totalLifetimeEarnings = 0.0,
     this.periodEarnings = 0.0,
@@ -220,6 +222,7 @@ class CreatorStudioModel {
       kycIfsc: ifsc,
       silverRewardPaid: (eligibility?['total_earned'] as num?)?.toDouble() != null &&
           (eligibility!['total_earned'] as num).toDouble() >= 2500,
+      payoutUnlocked: walletData?['payout_unlocked'] == true,
       totalApprovedVideos: totalVideos,
       totalLifetimeEarnings: totalLifetime,
       periodEarnings: periodEarn,

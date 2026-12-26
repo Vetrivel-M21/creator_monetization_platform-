@@ -24,11 +24,8 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 
 	claims := middleware.GetUserFromContext(r)
 	if claims == nil || claims.UserID == "" {
-		claims = &middleware.Claims{
-			UserID: "usr-01",
-			Email:  "creator1@armss.com",
-			Role:   models.RoleUser,
-		}
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
 	}
 
 	// Allow up to 1GB video upload without running out of RAM
@@ -93,21 +90,26 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Handle optional uploaded thumbnail
+	// Handle optional uploaded thumbnail (allow raster images only; reject SVG/HTML XSS vectors)
 	thumbnailURL := ""
 	thumbFile, thumbHeader, thumbErr := r.FormFile("thumbnail")
 	if thumbErr == nil && thumbHeader != nil {
 		defer thumbFile.Close()
 		thumbExt := strings.ToLower(filepath.Ext(thumbHeader.Filename))
-		if thumbExt == "" {
-			thumbExt = ".jpg"
-		}
-		thumbFilename := videoID + thumbExt
-		thumbLocalPath := filepath.Join("data", "thumbnails", thumbFilename)
-		if tDest, err := os.Create(thumbLocalPath); err == nil {
-			_, _ = io.Copy(tDest, thumbFile)
-			tDest.Close()
-			thumbnailURL = "/thumbnails/" + thumbFilename
+		if thumbExt == ".jpg" || thumbExt == ".jpeg" || thumbExt == ".png" || thumbExt == ".webp" {
+			sniffBuf := make([]byte, 512)
+			n, _ := thumbFile.Read(sniffBuf)
+			detected := http.DetectContentType(sniffBuf[:n])
+			if strings.HasPrefix(detected, "image/jpeg") || strings.HasPrefix(detected, "image/png") || strings.HasPrefix(detected, "image/webp") {
+				thumbFilename := videoID + thumbExt
+				thumbLocalPath := filepath.Join("data", "thumbnails", thumbFilename)
+				if tDest, err := os.Create(thumbLocalPath); err == nil {
+					_, _ = tDest.Write(sniffBuf[:n])
+					_, _ = io.Copy(tDest, io.LimitReader(thumbFile, 5<<20))
+					tDest.Close()
+					thumbnailURL = "/thumbnails/" + thumbFilename
+				}
+			}
 		}
 	}
 

@@ -158,7 +158,7 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <div className="flex items-center gap-2.5">
                         <Wallet size={15} className="text-[#10B981]" />
-                        <span>Wallet & Payouts</span>
+                        <span>Wallet</span>
                       </div>
                       <span className="font-mono text-[11px] font-semibold text-[#10B981]">
                         ₹{(user.wallet_amount ?? user.balance ?? 250).toFixed(2)}

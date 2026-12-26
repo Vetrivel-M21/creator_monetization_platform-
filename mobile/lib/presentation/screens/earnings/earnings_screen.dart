@@ -923,52 +923,54 @@ class _EarningsScreenState extends State<EarningsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                final auth = AuthService.instance;
-                if (auth.isGuest) {
-                  AuthRequiredDialog.show(context, actionName: 'request payouts');
-                  return;
-                }
-                if (!studio.isKycVerified) {
-                  _openKycModal(context, studio);
-                  return;
-                }
-                if (studio.availableBalance < 500) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Minimum withdrawal threshold is ₹500.00'),
-                      backgroundColor: AppColors.rose,
-                    ),
-                  );
-                  return;
-                }
-                _openWithdrawalModal(context, studio);
-              },
-              icon: Icon(
-                studio.isKycVerified ? Icons.account_balance_outlined : Icons.lock_outline,
-                size: 17,
-              ),
-              label: Text(
-                studio.isKycVerified
-                    ? (studio.availableBalance >= 500 ? 'Withdraw to Bank' : 'Minimum Withdrawal ₹500.00')
-                    : 'Complete Bank KYC to Withdraw',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: studio.isKycVerified && studio.availableBalance >= 500
-                    ? AppColors.primaryBlue
-                    : Colors.grey.shade600,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                elevation: 0,
+          if (studio.payoutUnlocked) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  final auth = AuthService.instance;
+                  if (auth.isGuest) {
+                    AuthRequiredDialog.show(context, actionName: 'request payouts');
+                    return;
+                  }
+                  if (!studio.isKycVerified) {
+                    _openKycModal(context, studio);
+                    return;
+                  }
+                  if (studio.availableBalance < 500) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Minimum withdrawal threshold is ₹500.00'),
+                        backgroundColor: AppColors.rose,
+                      ),
+                    );
+                    return;
+                  }
+                  _openWithdrawalModal(context, studio);
+                },
+                icon: Icon(
+                  studio.isKycVerified ? Icons.account_balance_outlined : Icons.lock_outline,
+                  size: 17,
+                ),
+                label: Text(
+                  studio.isKycVerified
+                      ? (studio.availableBalance >= 500 ? 'Withdraw to Bank' : 'Minimum Withdrawal ₹500.00')
+                      : 'Complete Bank KYC to Withdraw',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: studio.isKycVerified && studio.availableBalance >= 500
+                      ? AppColors.primaryBlue
+                      : Colors.grey.shade600,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  elevation: 0,
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

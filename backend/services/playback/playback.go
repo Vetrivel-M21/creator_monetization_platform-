@@ -202,13 +202,59 @@ func GetPlaybackTicket(w http.ResponseWriter, r *http.Request) {
 // Master & Media HLS Playlist Serving & Absolute Short Rewriting
 // ─────────────────────────────────────────────────────────────────────────────
 
+var safeVideoIDRegex = regexp.MustCompile(`^[A-Za-z0-9_-]{3,64}$`)
+
+func isValidVideoID(videoID string) bool {
+	return safeVideoIDRegex.MatchString(videoID)
+}
+
+// canAccessVideo enforces approved-only public/guest playback. Pending, rejected,
+// or other non-approved videos require the video owner or an administrator.
+func canAccessVideo(r *http.Request, videoID string) (bool, int, string) {
+	if !isValidVideoID(videoID) {
+		return false, http.StatusBadRequest, "invalid video id"
+	}
+	if database.DB == nil {
+		if strings.EqualFold(os.Getenv("APP_ENV"), "production") {
+			return false, http.StatusServiceUnavailable, "database unavailable"
+		}
+		return true, http.StatusOK, ""
+	}
+	var status, ownerID string
+	err := database.DB.QueryRowContext(r.Context(),
+		"SELECT COALESCE(status, ''), COALESCE(user_id, '') FROM videos WHERE id = ?", videoID,
+	).Scan(&status, &ownerID)
+	if err == sql.ErrNoRows {
+		return false, http.StatusNotFound, "video not found"
+	}
+	if err != nil {
+		return false, http.StatusInternalServerError, "failed to verify video status"
+	}
+	if status == "approved" {
+		return true, http.StatusOK, ""
+	}
+	claims := middleware.GetUserFromContext(r)
+	if claims != nil && (claims.Role == "admin" || claims.UserID == ownerID) {
+		return true, http.StatusOK, ""
+	}
+	return false, http.StatusForbidden, "video is not publicly available"
+}
+
 // ServeMasterPlaylist handles GET/HEAD /api/playback/{id}/master.m3u8
 func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
-	if videoID == "" {
+	if !isValidVideoID(videoID) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"missing video id"}`))
+		_, _ = w.Write([]byte(`{"error":"invalid video id"}`))
+		return
+	}
+
+	if ok, code, msg := canAccessVideo(r, videoID); !ok {
+		w.Header().Set("Content-Type", "application/json")
+		applyCORS(w, r)
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": msg})
 		return
 	}
 
@@ -312,7 +358,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
 	filename := chi.URLParam(r, "file")
 
-	if videoID == "" || filename == "" {
+	if !isValidVideoID(videoID) || filename == "" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid playback path"}`))
@@ -324,6 +370,14 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid segment filename"}`))
+		return
+	}
+
+	if ok, code, msg := canAccessVideo(r, videoID); !ok {
+		w.Header().Set("Content-Type", "application/json")
+		applyCORS(w, r)
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": msg})
 		return
 	}
 
