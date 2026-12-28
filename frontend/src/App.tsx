@@ -704,6 +704,7 @@ export function App() {
           isOpen={isWithdrawOpen}
           availableBalance={wallet?.availableBalance ?? 0}
           onClose={() => setIsWithdrawOpen(false)}
+          onOpenKYC={() => setIsKYCOpen(true)}
           onSuccess={() => {
             showToast('Payout request submitted for admin approval.');
             loadWalletAndQuotas();

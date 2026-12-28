@@ -1,23 +1,12 @@
 import { request } from './api';
+import { toAbsoluteMediaUrl } from '../utils/thumbnail';
 import type { Video, AdminUserAuditItem, AdminKYCItem, PlatformSettings, Category, SupportThread, SupportMessage, CustomPushRequest, PushJobHistoryItem } from '../types';
-
-const API_HOST = 'https://entertainment.aurapictures.online';
-
-/** Ensures a media URL is absolute and uses HTTPS */
-function absoluteMediaUrl(url: any): string {
-  if (!url || typeof url !== 'string' || url.trim() === '') return '';
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    return url.replace(/^http:\/\//, 'https://');
-  }
-  // Relative path — prefix with API host
-  return API_HOST + (url.startsWith('/') ? url : '/' + url);
-}
 
 /** Normalize a raw video API response into the standard Video shape */
 function normalizeAdminVideo(v: any): Video {
-  const hls = absoluteMediaUrl(v.hls_url || v.hlsUrl);
-  const mp4 = absoluteMediaUrl(v.video_url || v.videoUrl);
-  const thumb = absoluteMediaUrl(v.thumbnail_url || v.thumbnailUrl);
+  const hls = toAbsoluteMediaUrl(v.hls_url || v.hlsUrl);
+  const mp4 = toAbsoluteMediaUrl(v.video_url || v.videoUrl);
+  const thumb = toAbsoluteMediaUrl(v.thumbnail_url || v.thumbnailUrl);
   return {
     ...v,
     id: v.id,

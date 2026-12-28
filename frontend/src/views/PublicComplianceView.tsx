@@ -264,13 +264,8 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
                   <tbody className="divide-y divide-[#E2E8F0]">
                     <tr>
                       <td className="p-3 font-semibold text-[#0F172A]">Account &amp; Profile</td>
-                      <td className="p-3">Full name, email address, optional phone number, age, channel name, bio, profile avatar</td>
-                      <td className="p-3">Account creation, sign-in, channel display, and creator support</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3 font-semibold text-[#0F172A]">Google Sign-In</td>
-                      <td className="p-3">Verified Google email, display name, Google profile photo, OAuth token</td>
-                      <td className="p-3">One-tap authentication when you choose Continue with Google</td>
+                      <td className="p-3">Full name, email address, mobile number, optional age, channel name, bio, profile avatar</td>
+                      <td className="p-3">Account creation, password sign-in, password reset, channel display, and creator support</td>
                     </tr>
                     <tr>
                       <td className="p-3 font-semibold text-[#0F172A]">Creator KYC &amp; Payouts</td>
@@ -310,7 +305,7 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
                 Data is shared only with essential service providers strictly required to run the platform:
               </p>
               <ul className="list-disc pl-5 space-y-1">
-                <li><strong>Google Firebase / Google Sign-In:</strong> For authentication and push notification delivery.</li>
+                <li><strong>Google Firebase Cloud Messaging (FCM):</strong> Used strictly for push notification delivery.</li>
                 <li><strong>Email &amp; Payout Partners:</strong> For sending 6-digit email verification codes and settling creator bank withdrawals.</li>
               </ul>
             </section>
@@ -509,7 +504,7 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
                       }`}
                     >
                       <KeyRound size={14} />
-                      <span>Verify with Email Code (Google Sign-In / OTP)</span>
+                      <span>Verify with Email Code (OTP)</span>
                     </button>
                   </div>
 

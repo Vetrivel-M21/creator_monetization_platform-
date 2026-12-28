@@ -149,8 +149,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                 <h3 className="text-sm font-bold text-[#0F172A]">1. Information We Collect</h3>
                 <p>We collect information necessary to provide video streaming, authenticate users, and disburse creator royalties:</p>
                 <ul className="list-disc pl-5 space-y-1 text-[#475569]">
-                  <li><strong>Account Data:</strong> Name, email address, password hash, channel name, bio, and profile avatar.</li>
-                  <li><strong>Google Authentication:</strong> When signing in with Google OAuth, we receive verified name, email, and Google ID token.</li>
+                  <li><strong>Account Data:</strong> Name, email address, mobile number, password hash, channel name, bio, and profile avatar.</li>
                   <li><strong>KYC & Payout Details:</strong> 12-digit Aadhaar number, PAN card number, bank account number, and IFSC code (collected exclusively for statutory tax compliance and payout disbursement).</li>
                   <li><strong>Usage & Telemetry:</strong> Video playback watch duration, comments, likes, shares, and browser/device metadata to protect against fraud.</li>
                 </ul>

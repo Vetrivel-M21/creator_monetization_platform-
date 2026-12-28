@@ -51,32 +51,22 @@ export const walletService = {
       };
     } catch {
       return {
-        userId: userId || 'usr-default',
-        availableBalance: 250,
-        welcomeCredit: 250,
+        userId: userId || '',
+        availableBalance: 0,
+        welcomeCredit: 0,
         approvedEarnings: 0,
         kycVerified: false,
         payoutUnlocked: false,
-        totalLifetimeEarnings: 250,
-        periodEarnings: 250,
+        totalLifetimeEarnings: 0,
+        periodEarnings: 0,
         periodWithdrawals: 0,
         pendingWithdrawals: 0,
         breakdown: {
           milestone_rewards: 0,
           video_royalties: 0,
-          welcome_bonus: 250,
+          welcome_bonus: 0,
         },
-        transactions: [
-          {
-            id: 'tx-welcome-001',
-            amount: 250,
-            type: 'credit',
-            description: 'New Creator Welcome Bonus (OTP Verified)',
-            balance_after: 250,
-            status: 'completed',
-            createdAt: new Date().toISOString()
-          }
-        ]
+        transactions: []
       };
     }
   },
