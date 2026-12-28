@@ -231,6 +231,21 @@ export interface Video {
   tags?: string[];
   created_at?: string;
   createdAt?: string;
+  updated_at?: string;
+  updatedAt?: string;
+  channel_name?: string;
+  channel_logo?: string;
+  creator_email?: string;
+  account_status?: 'pending_approval' | 'active' | 'suspended' | 'rejected' | string;
+  is_kyc_verified?: boolean;
+}
+
+export interface AdminVideoItem extends Video {
+  channel_name: string;
+  channel_logo?: string;
+  creator_email?: string;
+  account_status?: string;
+  is_kyc_verified: boolean;
 }
 
 export interface WalletTx {

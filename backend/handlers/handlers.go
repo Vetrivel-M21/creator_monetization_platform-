@@ -1320,14 +1320,32 @@ func GetCreatorEligibility(w http.ResponseWriter, r *http.Request) {
 // Admin Moderation Handlers
 // ─────────────────────────────────────────────────────────────────────────────
 
+type AdminVideoItem struct {
+	models.Video
+	ChannelName   string `json:"channel_name"`
+	ChannelLogo   string `json:"channel_logo,omitempty"`
+	CreatorEmail  string `json:"creator_email,omitempty"`
+	AccountStatus string `json:"account_status,omitempty"`
+	IsKYCVerified bool   `json:"is_kyc_verified"`
+}
+
 func AdminListVideos(w http.ResponseWriter, r *http.Request) {
 	rows, err := database.DB.QueryContext(r.Context(), `
-		SELECT id, user_id, creator_name, creator_tier, title, description, category, COALESCE(video_type, 'landscape'),
-		       duration_minutes, video_url, COALESCE(hls_url, ''), thumbnail_url, status, 
-		       COALESCE(transcode_status, 'ready'), views_count, likes_count, 
-		       shares_count, comments_count, total_watch_mins, total_earned, created_at, updated_at
-		FROM videos
-		ORDER BY created_at DESC
+		SELECT v.id, v.user_id, v.creator_name, v.creator_tier, v.title, COALESCE(v.description, ''),
+		       v.category, COALESCE(v.video_type, 'landscape'), v.duration_minutes,
+		       COALESCE(v.video_url, ''), COALESCE(v.hls_url, ''), COALESCE(v.thumbnail_url, ''),
+		       v.status, COALESCE(v.transcode_status, 'ready'), COALESCE(v.reject_reason, ''),
+		       v.views_count, v.likes_count, v.shares_count, v.comments_count,
+		       v.total_watch_mins, v.total_earned, v.created_at, v.updated_at,
+		       COALESCE(NULLIF(u.channel_name, ''), NULLIF(u.name, ''), v.creator_name),
+		       COALESCE(u.channel_logo, ''),
+		       COALESCE(u.email, ''),
+		       COALESCE(u.account_status, 'active'),
+		       COALESCE(k.is_verified, 0)
+		FROM videos v
+		LEFT JOIN users u ON u.id = v.user_id
+		LEFT JOIN user_kyc k ON k.user_id = v.user_id
+		ORDER BY v.created_at DESC
 	`)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1336,24 +1354,29 @@ func AdminListVideos(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	baseURL := playback.GetPublicAPIBaseURL(r)
-	var videos []models.Video
+	var videos []AdminVideoItem
 	for rows.Next() {
-		var v models.Video
+		var item AdminVideoItem
+		var kycVerified int
 		if err := rows.Scan(
-			&v.ID, &v.UserID, &v.CreatorName, &v.CreatorTier, &v.Title, &v.Description, &v.Category, &v.VideoType,
-			&v.DurationMinutes, &v.VideoURL, &v.HLSURL, &v.ThumbnailURL, &v.Status, &v.TranscodeStatus,
-			&v.ViewsCount, &v.LikesCount, &v.SharesCount, &v.CommentsCount, &v.TotalWatchMins,
-			&v.TotalEarned, &v.CreatedAt, &v.UpdatedAt,
+			&item.ID, &item.UserID, &item.CreatorName, &item.CreatorTier, &item.Title, &item.Description,
+			&item.Category, &item.VideoType, &item.DurationMinutes,
+			&item.VideoURL, &item.HLSURL, &item.ThumbnailURL,
+			&item.Status, &item.TranscodeStatus, &item.RejectReason,
+			&item.ViewsCount, &item.LikesCount, &item.SharesCount, &item.CommentsCount,
+			&item.TotalWatchMins, &item.TotalEarned, &item.CreatedAt, &item.UpdatedAt,
+			&item.ChannelName, &item.ChannelLogo, &item.CreatorEmail, &item.AccountStatus, &kycVerified,
 		); err == nil {
-			if v.TranscodeStatus == "ready" || v.HLSURL != "" {
-				token, _ := playback.GeneratePlaybackToken(v.ID, 4*time.Hour)
-				v.HLSURL = fmt.Sprintf("%s/api/playback/%s/master.m3u8?token=%s", baseURL, v.ID, token)
+			item.IsKYCVerified = kycVerified == 1
+			if item.TranscodeStatus == "ready" || item.HLSURL != "" {
+				token, _ := playback.GeneratePlaybackToken(item.ID, 4*time.Hour)
+				item.HLSURL = fmt.Sprintf("%s/api/playback/%s/master.m3u8?token=%s", baseURL, item.ID, token)
 			}
-			videos = append(videos, v)
+			videos = append(videos, item)
 		}
 	}
 	if videos == nil {
-		videos = []models.Video{}
+		videos = []AdminVideoItem{}
 	}
 	jsonResponse(w, http.StatusOK, videos)
 }

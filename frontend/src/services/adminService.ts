@@ -1,29 +1,53 @@
 import { request } from './api';
 import { toAbsoluteMediaUrl } from '../utils/thumbnail';
-import type { Video, AdminUserAuditItem, AdminKYCItem, PlatformSettings, Category, SupportThread, SupportMessage, CustomPushRequest, PushJobHistoryItem } from '../types';
+import type { AdminVideoItem, AdminUserAuditItem, AdminKYCItem, PlatformSettings, Category, SupportThread, SupportMessage, CustomPushRequest, PushJobHistoryItem } from '../types';
 
-/** Normalize a raw video API response into the standard Video shape */
-function normalizeAdminVideo(v: any): Video {
+/** Normalize a raw admin video API response into the typed AdminVideoItem shape */
+function normalizeAdminVideo(v: any): AdminVideoItem {
   const hls = toAbsoluteMediaUrl(v.hls_url || v.hlsUrl);
   const mp4 = toAbsoluteMediaUrl(v.video_url || v.videoUrl);
   const thumb = toAbsoluteMediaUrl(v.thumbnail_url || v.thumbnailUrl);
+  const channelLogo = toAbsoluteMediaUrl(v.channel_logo || v.channelLogo);
+  const creatorName = v.creator_name || v.creatorName || 'Creator';
+  const channelName = (v.channel_name || v.channelName || '').trim() || creatorName;
+  const createdAt = v.created_at || v.createdAt || '';
+  const updatedAt = v.updated_at || v.updatedAt || '';
+  const status = v.status || 'pending_review';
+  const transcodeStatus = v.transcode_status || v.transcodeStatus || 'ready';
+  const durationMinutes = Number(v.duration_minutes ?? v.durationMinutes ?? 0);
   return {
     ...v,
     id: v.id,
+    user_id: v.user_id || v.creatorId || '',
+    creatorId: v.user_id || v.creatorId || '',
     title: v.title || '',
+    description: v.description || '',
+    category: v.category || 'general',
+    video_type: v.video_type || v.videoType || 'landscape',
     hls_url: hls,
     hlsUrl: hls,
     video_url: mp4,
     videoUrl: mp4,
     thumbnail_url: thumb,
     thumbnailUrl: thumb,
-    transcode_status: v.transcode_status || v.transcodeStatus || 'ready',
-    transcodeStatus: v.transcode_status || v.transcodeStatus || 'ready',
-    creator_name: v.creator_name || v.creatorName || 'Creator',
-    creatorName: v.creator_name || v.creatorName || 'Creator',
-    duration_minutes: v.duration_minutes || v.durationMinutes || 0,
-    durationMinutes: v.duration_minutes || v.durationMinutes || 0,
-    status: v.status || 'pending',
+    transcode_status: transcodeStatus,
+    transcodeStatus: transcodeStatus,
+    creator_name: creatorName,
+    creatorName,
+    creator_tier: v.creator_tier || v.creatorTier || 'silver',
+    channel_name: channelName,
+    channel_logo: channelLogo,
+    creator_email: v.creator_email || v.creatorEmail || '',
+    account_status: v.account_status || v.accountStatus || 'active',
+    is_kyc_verified: Boolean(v.is_kyc_verified ?? v.isKYCVerified ?? false),
+    reject_reason: v.reject_reason || v.rejectReason || '',
+    duration_minutes: durationMinutes,
+    durationMinutes,
+    status,
+    created_at: createdAt,
+    createdAt,
+    updated_at: updatedAt,
+    updatedAt,
     views: v.views_count ?? v.views ?? 0,
     views_count: v.views_count ?? v.views ?? 0,
     likes: v.likes_count ?? v.likes ?? 0,
