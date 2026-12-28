@@ -33,6 +33,13 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="ott-header">
+      {/* Compact Brand Mark on Mobile (when sidebar is hidden) */}
+      <img
+        src="/assets/aura_mobile_app_icon_dark_squircle.png"
+        alt="Aura"
+        className="w-8 h-8 rounded-lg object-contain shrink-0 md:hidden shadow-xs"
+      />
+
       {/* Search Input Box */}
       <div className="header-search-box">
         <Search
@@ -113,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[2px]"
                   onClick={() => setShowProfileMenu(false)}
                 />
-                <div className="absolute right-0 top-12 w-72 p-2.5 rounded-2xl bg-[#FFFFFF] border border-[#DCE7F6] shadow-[0_15px_35px_rgba(220,231,246,0.95)] z-50 animate-fade-in space-y-1">
+                <div className="absolute right-0 top-12 w-72 max-w-[calc(100vw-24px)] p-2.5 rounded-2xl bg-[#FFFFFF] border border-[#DCE7F6] shadow-[0_15px_35px_rgba(220,231,246,0.95)] z-50 animate-fade-in space-y-1">
                   <div className="p-3 pb-3.5 border-b border-[#DCE7F6] flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-100 to-blue-50 border border-blue-200 flex items-center justify-center text-sm font-bold text-[#2563EB] shrink-0">
                       {user.name ? user.name[0].toUpperCase() : 'U'}
@@ -232,7 +239,7 @@ export const Header: React.FC<HeaderProps> = ({
         ) : (
           <button
             onClick={onOpenAuth}
-            className="btn-primary-pill"
+            className="btn-primary-pill shrink-0 whitespace-nowrap"
           >
             <LogIn size={14} strokeWidth={2.4} />
             <span>Sign In</span>

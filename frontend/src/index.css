@@ -108,20 +108,27 @@ html, body {
   background-color: var(--canvas-bg);
 }
 
-/* SIDEBAR */
+/* SIDEBAR — hidden below 768px (unlayered CSS overrides Tailwind v4 @layer utilities) */
 .ott-sidebar {
-  width: 256px;
-  min-width: 256px;
-  height: 100vh;
-  background-color: var(--sidebar-bg);
-  border-right: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 20px 14px 14px;
-  z-index: 40;
-  user-select: none;
-  overflow: hidden;
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .ott-sidebar {
+    width: 256px;
+    min-width: 256px;
+    height: 100vh;
+    height: 100dvh;
+    background-color: var(--sidebar-bg);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px 14px 14px;
+    z-index: 40;
+    user-select: none;
+    overflow: hidden;
+  }
 }
 
 .sidebar-brand-block {
@@ -292,8 +299,16 @@ html, body {
     font-size: 12px;
   }
   .btn-carmine-pill {
-    padding: 7px 12px;
+    padding: 7px 11px;
     gap: 4px;
+    white-space: nowrap;
+  }
+  .btn-primary-pill,
+  .btn-pill-primary {
+    padding: 7px 13px;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
   }
   .ott-scroll-view {
     padding: 14px 12px 84px;

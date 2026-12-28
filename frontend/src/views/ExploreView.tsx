@@ -114,25 +114,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ videos, onSelectVideo,
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/50 to-transparent" />
 
-                {/* Duration Badge */}
-                <div className="absolute bottom-6 right-6 sm:bottom-8 sm:right-8 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-md text-xs font-mono text-white border border-white/10 z-20">
+                {/* Duration Badge (top-right on mobile to avoid overlapping Watch button) */}
+                <div className="absolute top-3.5 right-3.5 sm:top-auto sm:bottom-8 sm:right-8 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-md text-xs font-mono text-white border border-white/10 z-20">
                   {formatDuration(featuredVideo.duration_minutes, featuredVideo.duration)}
                 </div>
 
                 {/* Bottom Content Frame */}
-                <div className="relative z-10 space-y-3 max-w-xl">
-                  <div className="flex items-center gap-2.5 text-xs text-slate-400 font-normal">
+                <div className="relative z-10 space-y-2.5 sm:space-y-3 max-w-xl min-w-0">
+                  <div className="flex items-center gap-2 text-xs text-slate-300 font-normal min-w-0">
                     <img
                       src={featuredVideo.creatorAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${featuredVideo.creatorHandle || 'creator'}`}
                       alt={featuredVideo.creatorName || featuredVideo.creator_name}
-                      className="w-7 h-7 rounded-full border border-white/20 object-cover"
+                      className="w-7 h-7 rounded-full border border-white/20 object-cover shrink-0"
                     />
-                    <span className="font-semibold text-white">
+                    <span className="font-semibold text-white truncate max-w-[160px] sm:max-w-[260px]">
                       {featuredVideo.creatorName || featuredVideo.creator_name}
                     </span>
-                    <span>•</span>
-                    <span className="font-mono">
-                      {(featuredVideo.views || featuredVideo.views_count || 1420).toLocaleString()} views
+                    <span className="shrink-0">•</span>
+                    <span className="font-mono shrink-0">
+                      {(featuredVideo.views ?? featuredVideo.views_count ?? 0).toLocaleString()} views
                     </span>
                   </div>
 
@@ -161,9 +161,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({ videos, onSelectVideo,
 
               {/* Up Next & Trending Releases - ONLY shown when content exists */}
               {upNextVideos.length > 0 && (
-                <div className="lg:col-span-1 rounded-3xl bg-[#FFFFFF] border border-[#DCE7F6] p-5 sm:p-6 flex flex-col justify-between shadow-xs">
+                <div className="lg:col-span-1 rounded-2xl sm:rounded-3xl bg-[#FFFFFF] border border-[#DCE7F6] p-4 sm:p-6 flex flex-col justify-between shadow-xs min-w-0 overflow-hidden">
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-[#DCE7F6] pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE7F6] pb-3">
                       <div className="flex items-center gap-2">
                         <Flame size={15} className="text-[#2563EB] fill-[#2563EB]" />
                         <span className="text-xs font-bold text-[#0F172A] uppercase tracking-wider font-mono">
