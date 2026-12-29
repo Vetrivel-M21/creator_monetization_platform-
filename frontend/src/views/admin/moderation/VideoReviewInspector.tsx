@@ -10,7 +10,6 @@ import {
   Loader2,
   ShieldCheck,
   X,
-  Smartphone,
   Award,
 } from 'lucide-react';
 import type { AdminVideoItem } from '../../../types';
@@ -65,9 +64,10 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
 
   if (!video) {
     return (
-      <div className="rounded-2xl bg-white border border-[#DCE7F6] p-16 text-center text-xs text-[#64748B] shadow-xs">
-        <Film size={28} className="mx-auto mb-2 text-slate-300" />
-        Select a video to inspect and play.
+      <div className="h-full flex flex-col items-center justify-center bg-[#F8FAFC] p-12 text-center text-xs text-[#64748B]">
+        <Film size={28} className="mb-2 text-slate-300" />
+        <p className="font-medium text-[#334155]">No video selected</p>
+        <p className="text-[11px] text-[#94A3B8] mt-0.5">Choose a video from the queue to review and moderate.</p>
       </div>
     );
   }
@@ -80,6 +80,7 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
   const streamUrl = toAbsoluteMediaUrl(
     video.hlsUrl || video.hls_url || video.videoUrl || video.video_url || ''
   );
+  const isHlsSource = streamUrl.includes('.m3u8') || streamUrl.includes('/playback/');
   const posterUrl = toAbsoluteMediaUrl(video.thumbnailUrl || video.thumbnail_url || '');
   const rawTimestamp = video.created_at || video.createdAt;
   const uploadedText = rawTimestamp ? new Date(rawTimestamp).toLocaleString() : 'Unknown';
@@ -90,12 +91,27 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
     channel.milestone.remaining > 0 &&
     channel.milestone.remaining <= 3;
 
-  const content = (
-    <div className="space-y-4">
+  const statusText =
+    video.status === 'approved'
+      ? 'Approved'
+      : video.status === 'rejected'
+      ? 'Rejected'
+      : 'Pending Review';
+
+  const statusChipClass =
+    video.status === 'approved'
+      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      : video.status === 'rejected'
+      ? 'bg-red-50 text-red-700 border-red-200'
+      : 'bg-amber-50 text-amber-800 border-amber-200';
+
+  const bodyContent = (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Mobile sheet header */}
       {isMobileSheet && (
-        <div className="flex items-center justify-between border-b border-[#F1F5F9] pb-3">
+        <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <span className="text-[11px] font-bold text-[#64748B]">
+            <span className="text-[11px] font-medium text-[#64748B]">
               {video.channel_name || video.creator_name}
             </span>
             <h3 className="text-sm font-bold text-[#0F172A] truncate">{video.title}</h3>
@@ -103,132 +119,124 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X size={18} />
           </button>
         </div>
       )}
 
-      {/* Orientation-aware player (9:16 for Shorts, 16:9 for Landscape) */}
-      <div className="rounded-xl bg-slate-950 overflow-hidden flex items-center justify-center">
-        {streamUrl ? (
-          <div className={isShort ? 'w-full max-w-[260px] aspect-[9/16] max-h-[420px] mx-auto' : 'w-full aspect-video'}>
-            <HLSPlayer
-              src={streamUrl}
-              poster={posterUrl}
-              autoPlay={false}
-              className="w-full h-full"
-            />
-          </div>
-        ) : (
-          <div className="w-full aspect-video flex flex-col items-center justify-center text-slate-400 gap-2">
-            <Film size={32} className="opacity-40" />
-            <span className="text-xs">No playable video stream found</span>
+      {/* Scrollable Video + Metadata Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+        {/* Clean Player Frame (Source badge moved cleanly below frame) */}
+        <div className="w-full rounded-xl bg-slate-950 overflow-hidden flex items-center justify-center">
+          {streamUrl ? (
+            <div
+              className={
+                isShort
+                  ? 'w-full max-w-[260px] aspect-[9/16] max-h-[380px] mx-auto'
+                  : 'w-full aspect-video max-h-[380px]'
+              }
+            >
+              <HLSPlayer
+                src={streamUrl}
+                poster={posterUrl}
+                autoPlay={false}
+                showSourceBadge={false}
+                className="w-full h-full"
+              />
+            </div>
+          ) : (
+            <div className="w-full aspect-video max-h-[300px] flex flex-col items-center justify-center text-slate-400 gap-2">
+              <Film size={32} className="opacity-40" />
+              <span className="text-xs">No playable video stream found</span>
+            </div>
+          )}
+        </div>
+
+        {/* Status Alerts */}
+        {isProcessing && (
+          <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800 flex items-center gap-2">
+            <Loader2 size={14} className="animate-spin shrink-0 text-blue-600" />
+            <span>Transcoding to HLS in progress. Preview may use the raw uploaded file until complete.</span>
           </div>
         )}
-      </div>
-
-      {/* Transcode Warning Banners */}
-      {isProcessing && (
-        <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-800 flex items-center gap-2">
-          <Loader2 size={14} className="animate-spin shrink-0 text-blue-600" />
-          <span>Video is still transcoding to HLS. Playback may fall back to the raw upload until ready.</span>
-        </div>
-      )}
-      {isTranscodeFailed && (
-        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] text-red-700 flex items-center gap-2">
-          <AlertTriangle size={14} className="shrink-0" />
-          <span>HLS transcoding failed for this upload. Check source file before approving.</span>
-        </div>
-      )}
-
-      {/* Milestone Impact Warning */}
-      {isNearMilestone && channel && (
-        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
-          <Award size={15} className="shrink-0 text-amber-600" />
-          <span>
-            <strong>Milestone alert:</strong> This channel is {channel.milestone.remaining} approved video
-            {channel.milestone.remaining > 1 ? 's' : ''} away from <strong>{channel.milestone.label}</strong>{' '}
-            ({channel.milestone.current}/{channel.milestone.target}) · KYC {channel.isKYCVerified ? 'verified' : 'pending'}.
-          </span>
-        </div>
-      )}
-
-      {/* Previous Reject Reason */}
-      {video.status === 'rejected' && video.reject_reason && (
-        <div className="p-2.5 rounded-xl bg-red-50/80 border border-red-200 text-[11px] text-red-700">
-          <span className="font-bold">Rejection reason: </span>
-          {video.reject_reason}
-        </div>
-      )}
-
-      {/* Metadata Header */}
-      <div className="space-y-2 border-b border-[#F1F5F9] pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-              video.status === 'approved'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : video.status === 'rejected'
-                ? 'bg-red-50 text-red-700 border-red-200'
-                : 'bg-amber-50 text-amber-700 border-amber-200'
-            }`}
-          >
-            {video.status === 'approved'
-              ? 'Approved'
-              : video.status === 'rejected'
-              ? 'Rejected'
-              : 'Pending Review'}
-          </span>
-          {isShort && (
-            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-              <Smartphone size={10} /> Short
+        {isTranscodeFailed && (
+          <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+            <AlertTriangle size={14} className="shrink-0" />
+            <span>HLS transcoding failed for this upload. Check playback before approving.</span>
+          </div>
+        )}
+        {isNearMilestone && channel && (
+          <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+            <Award size={14} className="shrink-0 text-amber-600" />
+            <span>
+              <strong>Milestone impact:</strong> {channel.milestone.remaining} approval
+              {channel.milestone.remaining > 1 ? 's' : ''} away from <strong>{channel.milestone.label}</strong>{' '}
+              ({channel.milestone.current}/{channel.milestone.target}) · KYC {channel.isKYCVerified ? 'verified' : 'pending'}.
             </span>
-          )}
-          <span className="text-[11px] font-semibold text-[#64748B] capitalize">
-            {video.category || 'General'}
-          </span>
-          <span className="text-slate-300">•</span>
-          <span className="text-[11px] text-[#64748B] font-mono">
-            {formatDuration(video.durationMinutes || video.duration_minutes || 0)}
-          </span>
-        </div>
+          </div>
+        )}
+        {video.status === 'rejected' && video.reject_reason && (
+          <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            <span className="font-semibold">Rejection reason: </span>
+            {video.reject_reason}
+          </div>
+        )}
 
-        <h2 className="text-sm sm:text-base font-bold text-[#0F172A] leading-snug">{video.title}</h2>
-
-        <div className="flex items-center gap-2 flex-wrap text-[11px] text-[#64748B]">
-          <span className="font-semibold text-[#0F172A]">
-            {video.channel_name || video.creator_name}
-          </span>
-          {video.is_kyc_verified && (
-            <span className="inline-flex items-center gap-0.5 text-emerald-700 font-semibold">
-              <ShieldCheck size={12} /> KYC
+        {/* Title & Structured Metadata */}
+        <div className="space-y-2 pb-3 border-b border-[#E2E8F0]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusChipClass}`}>
+              {statusText}
             </span>
-          )}
-          <span>•</span>
-          <span className="font-mono">Uploaded {uploadedText}</span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#F1F5F9] text-[#475569]">
+              {isShort ? 'Short · 9:16' : 'Landscape · 16:9'}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#F1F5F9] text-[#475569]">
+              {isHlsSource ? 'HLS Stream' : 'Direct MP4'}
+            </span>
+            <span className="text-[11px] font-mono text-[#64748B]">
+              {formatDuration(video.durationMinutes || video.duration_minutes || 0)}
+            </span>
+          </div>
+
+          <h2 className="text-base font-bold text-[#0F172A] leading-snug">{video.title}</h2>
+
+          <div className="flex items-center gap-2 flex-wrap text-xs text-[#64748B]">
+            <span className="font-semibold text-[#0F172A]">
+              {video.channel_name || video.creator_name}
+            </span>
+            {video.is_kyc_verified && (
+              <span className="inline-flex items-center gap-0.5 text-emerald-700 font-medium text-[11px]">
+                <ShieldCheck size={12} /> KYC verified
+              </span>
+            )}
+            <span className="text-slate-300">·</span>
+            <span className="capitalize">{video.category || 'General'}</span>
+            <span className="text-slate-300">·</span>
+            <span>{uploadedText}</span>
+          </div>
+          <p className="text-[10px] font-mono text-[#94A3B8]">ID: {video.id}</p>
         </div>
-        <p className="text-[10px] font-mono text-slate-400">ID: {video.id}</p>
+
+        {/* Description */}
+        <div className="space-y-1">
+          <span className="text-[11px] font-semibold text-[#475569]">Description</span>
+          <p className="text-xs text-[#475569] leading-relaxed whitespace-pre-wrap">
+            {video.description || 'No description provided by creator.'}
+          </p>
+        </div>
       </div>
 
-      {/* Description */}
-      <div className="space-y-1">
-        <span className="text-[10px] font-bold text-[#0F172A] uppercase tracking-wider">Description</span>
-        <p className="text-xs text-[#64748B] leading-relaxed max-h-28 overflow-y-auto pr-1 whitespace-pre-wrap">
-          {video.description || 'No description provided by creator.'}
-        </p>
-      </div>
-
-      {/* Actions Bar */}
-      <div className="pt-3 border-t border-[#F1F5F9] flex items-center justify-between gap-2 flex-wrap">
-        {/* Secondary actions menu (Reset / Delete tucked safely away from Approve) */}
+      {/* Sticky Bottom Decision Bar (Always Visible Above the Fold) */}
+      <div className="px-5 py-3 border-t border-[#E2E8F0] bg-white flex items-center justify-between gap-2.5 shrink-0">
         <div className="relative" ref={menuRef}>
           <button
             type="button"
             disabled={isBusy}
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="px-2.5 py-2 rounded-xl border border-[#DCE7F6] text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            className="px-2.5 py-2 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC] flex items-center gap-1 cursor-pointer disabled:opacity-40"
             title="More actions"
           >
             <MoreVertical size={14} />
@@ -236,7 +244,7 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
           </button>
 
           {menuOpen && (
-            <div className="absolute left-0 bottom-full mb-1.5 w-44 rounded-xl bg-white border border-[#DCE7F6] shadow-xl py-1 z-20">
+            <div className="absolute left-0 bottom-full mb-1.5 w-44 rounded-xl bg-white border border-[#E2E8F0] shadow-xl py-1 z-20">
               {!isPendingVideo(video) && (
                 <button
                   type="button"
@@ -270,38 +278,40 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
             type="button"
             onClick={() => onOpenReject(video)}
             disabled={isBusy || video.status === 'rejected'}
-            className="flex-1 sm:flex-initial px-4 py-2 text-xs font-semibold rounded-xl border border-red-200 text-red-600 bg-red-50 hover:bg-red-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors"
+            className="flex-1 sm:flex-initial px-4 py-2 text-xs font-semibold rounded-lg border border-red-200 text-red-600 bg-white hover:bg-red-50 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors"
           >
             <XCircle size={14} />
             <span>Reject</span>
+            <kbd className="hidden md:inline ml-0.5 px-1 py-0.2 rounded bg-red-50 text-[9px] font-mono text-red-500 border border-red-200">R</kbd>
           </button>
           <button
             type="button"
             onClick={() => onApprove(video)}
             disabled={isBusy || video.status === 'approved'}
-            className="flex-1 sm:flex-initial px-5 py-2 text-xs font-semibold rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors shadow-xs"
+            className="flex-1 sm:flex-initial px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors"
           >
             {isBusy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
             <span>Approve</span>
+            <kbd className="hidden md:inline ml-0.5 px-1 py-0.2 rounded bg-white/15 text-[9px] font-mono text-blue-100">A</kbd>
           </button>
         </div>
       </div>
 
-      {/* Delete confirmation dialog */}
+      {/* Delete Confirmation Modal */}
       {confirmDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]"
           onClick={() => setConfirmDelete(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-white border border-[#DCE7F6] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center gap-2 text-red-600 font-bold text-sm">
               <Trash2 size={16} />
               <span>Delete Video Permanently?</span>
             </div>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#475569]">
               <strong className="text-[#0F172A]">{video.title}</strong> will be permanently removed from the platform. This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
@@ -319,7 +329,7 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
                   setConfirmDelete(false);
                   onDelete(video);
                 }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 Delete Video
               </button>
@@ -333,22 +343,18 @@ export const VideoReviewInspector: React.FC<VideoReviewInspectorProps> = ({
   if (isMobileSheet) {
     return (
       <div
-        className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/60 backdrop-blur-xs"
+        className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/60 backdrop-blur-[1px]"
         onClick={onCloseMobile}
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="bg-white rounded-t-3xl max-h-[92vh] overflow-y-auto p-5 shadow-2xl"
+          className="bg-white rounded-t-2xl max-h-[92vh] h-[88vh] flex flex-col overflow-hidden shadow-2xl"
         >
-          {content}
+          {bodyContent}
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="rounded-2xl bg-white border border-[#DCE7F6] p-5 shadow-xs sticky top-4">
-      {content}
-    </div>
-  );
+  return <div className="h-full bg-white flex flex-col min-h-0">{bodyContent}</div>;
 };

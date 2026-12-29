@@ -18,8 +18,11 @@ import {
   Ban,
   Clock,
   Sparkles,
+  ArrowLeft,
+  Menu,
+  LogOut,
 } from 'lucide-react';
-import type { Video, AdminVideoItem, AdminUserAuditItem, Category, SupportThread, SupportMessage } from '../types';
+import type { User, Video, AdminVideoItem, AdminUserAuditItem, Category, SupportThread, SupportMessage } from '../types';
 import { adminService } from '../services/adminService';
 import { AdminPushNotificationTab } from './AdminPushNotificationTab';
 import { AdminKYCTab } from './AdminKYCTab';
@@ -29,14 +32,21 @@ import { toAbsoluteMediaUrl } from '../utils/thumbnail';
 
 interface AdminViewProps {
   videos: Video[];
+  user?: User | null;
+  onBackToApp?: () => void;
+  onLogout?: () => void;
   onModerateSuccess: () => void;
   onSelectVideo?: (video: Video) => void;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
+  user,
+  onBackToApp,
+  onLogout,
   onModerateSuccess,
 }) => {
   const [activeTab, setActiveTab] = useState<'moderation' | 'creators' | 'categories' | 'kyc' | 'payouts' | 'settings' | 'support' | 'push'>('moderation');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'success' | 'warning' | 'info'>('info');
   const [focusedCreatorId, setFocusedCreatorId] = useState<string | null>(null);
@@ -447,114 +457,234 @@ export const AdminView: React.FC<AdminViewProps> = ({
     },
   ];
 
-  return (
-    <div className="flex flex-col gap-4 pb-24 max-w-7xl mx-auto animate-fade-in text-slate-900">
-      {/* Compact Header with Single Stat Line */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-5 rounded-2xl bg-white border border-[#DCE7F6] shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#2563EB] shrink-0">
-            <ShieldAlert size={18} />
-          </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold text-[#0F172A] leading-tight">
-              Admin Moderation & Control
-            </h1>
-            <p className="text-xs text-[#64748B] mt-0.5">
-              <span className="font-semibold text-amber-700">{pendingVideosCount} pending</span>
-              <span className="mx-1.5 text-slate-300">·</span>
-              <span className="text-emerald-700">{approvedVideosCount} approved</span>
-              <span className="mx-1.5 text-slate-300">·</span>
-              <span className="text-slate-500">{rejectedVideosCount} rejected</span>
-            </p>
-          </div>
-        </div>
+  const activeNavItem = navGroups
+    .flatMap((g) => g.items)
+    .find((item) => item.id === activeTab);
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              loadModerationVideos();
-              loadPendingCounters();
-              loadAuditUsers();
-              loadSupportThreads();
-            }}
-            disabled={isLoadingVideos}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#DCE7F6] text-xs font-semibold text-[#64748B] hover:text-[#0F172A] flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <RefreshCw size={13} className={isLoadingVideos ? 'animate-spin' : ''} />
-            <span>Sync All</span>
-          </button>
+  const handleSelectTab = (id: AdminNavTabId) => {
+    setActiveTab(id);
+    setIsMobileMenuOpen(false);
+    if (id === 'creators') loadAuditUsers();
+    if (id === 'categories') loadCategories();
+    if (id === 'support') loadSupportThreads();
+  };
+
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-white">
+      {/* Brand + Admin Badge */}
+      <div className="px-4 h-[52px] border-b border-[#E2E8F0] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/assets/aura_mobile_app_icon_dark_squircle.png"
+            alt="Aura"
+            className="w-7 h-7 rounded-lg object-contain shrink-0"
+          />
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-extrabold text-[14px] tracking-tight text-[#0F172A]">AURA</span>
+            <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[9px] font-mono font-bold uppercase tracking-wider text-[#1D4ED8]">
+              Admin
+            </span>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen(false)}
+          className="md:hidden p-1 rounded-lg text-[#64748B] hover:bg-slate-100 cursor-pointer"
+        >
+          <X size={16} />
+        </button>
       </div>
 
-      {/* Main Two-Column Frame: Left Vertical Sub-menu + Right Tab Content */}
-      <div className="flex flex-col md:flex-row items-start gap-5">
-        {/* Left Vertical Admin Sub-Menu */}
-        <nav className="w-full md:w-56 shrink-0 rounded-2xl bg-white border border-[#DCE7F6] p-3 space-y-3.5 shadow-xs">
-          {navGroups.map((group) => (
-            <div key={group.title} className="space-y-1">
-              <div className="px-2.5 py-0.5 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
-                {group.title}
-              </div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      if (item.id === 'creators') loadAuditUsers();
-                      if (item.id === 'categories') loadCategories();
-                      if (item.id === 'support') loadSupportThreads();
-                    }}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer text-left ${
-                      isActive
-                        ? 'bg-[#E0EDFF] text-[#1D4ED8] border border-[#BFDBFE] shadow-xs'
-                        : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Icon size={15} className={isActive ? 'text-[#2563EB]' : 'text-[#64748B]'} />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+      {/* Back to consumer app */}
+      {onBackToApp && (
+        <div className="px-3 pt-3 pb-1 shrink-0">
+          <button
+            type="button"
+            onClick={onBackToApp}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            <span>Back to Aura</span>
+          </button>
+        </div>
+      )}
 
-        {/* Right Tab Content Container */}
-        <div className="flex-1 min-w-0 w-full space-y-4">
-          {/* Regular Alert Message */}
-          {actionMessage && (
-            <div
-              className={`p-3.5 rounded-2xl border text-xs flex items-center gap-2.5 shadow-xs animate-fade-in font-medium ${
-                actionType === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : actionType === 'warning'
-                  ? 'bg-amber-50 border-amber-200 text-amber-800'
-                  : 'bg-blue-50 border-blue-200 text-blue-800'
-              }`}
+      {/* Navigation Groups */}
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {navGroups.map((group) => (
+          <div key={group.title} className="space-y-0.5">
+            <div className="px-2.5 pb-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
+              {group.title}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectTab(item.id)}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer text-left ${
+                    isActive
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold'
+                      : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      size={15}
+                      strokeWidth={isActive ? 2.2 : 1.8}
+                      className={isActive ? 'text-[#2563EB]' : 'text-[#64748B]'}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold shrink-0 ${
+                        isActive
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      {/* Admin Identity Footer */}
+      <div className="p-3 border-t border-[#E2E8F0] shrink-0 space-y-1">
+        {user && (
+          <div className="flex items-center gap-2.5 px-2 py-1.5">
+            <div className="w-7 h-7 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center text-[11px] font-bold text-[#1D4ED8] shrink-0">
+              {(user.name || 'A')[0].toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-[#0F172A] truncate">{user.name}</p>
+              <p className="text-[10px] text-[#64748B] truncate">{user.email}</p>
+            </div>
+          </div>
+        )}
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#64748B] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+          >
+            <LogOut size={13} />
+            <span>Sign Out</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen h-[100dvh] w-full overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
+      {/* Desktop Single Slim Admin Sidebar (220px) */}
+      <aside className="hidden md:flex flex-col w-[220px] min-w-[220px] h-full border-r border-[#E2E8F0] bg-white shrink-0 z-30">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Drawer Sidebar */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex bg-black/40 backdrop-blur-[1px]"
+          onClick={() => setIsMobileMenuOpen(false)}
+        >
+          <aside
+            className="w-[260px] max-w-[82vw] h-full bg-white shadow-2xl border-r border-[#E2E8F0]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+        {/* Slim 52px Single Topbar */}
+        <header className="h-[52px] min-h-[52px] bg-white border-b border-[#E2E8F0] px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="md:hidden p-1.5 rounded-lg text-[#475569] hover:bg-[#F1F5F9] cursor-pointer shrink-0"
+              aria-label="Open admin menu"
             >
-              {actionType === 'success' ? (
-                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-              ) : actionType === 'warning' ? (
-                <AlertTriangle size={16} className="text-amber-600 shrink-0" />
-              ) : (
-                <Coins size={16} className="text-[#2563EB] shrink-0" />
-              )}
-              <span>{actionMessage}</span>
-            </div>
-          )}
+              <Menu size={18} />
+            </button>
+            <h1 className="text-[15px] font-bold text-[#0F172A] truncate">
+              {activeNavItem?.label || 'Admin Console'}
+            </h1>
+            {activeTab === 'moderation' && (
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-[#64748B] pl-3 border-l border-[#E2E8F0] shrink-0">
+                <span className="font-semibold text-amber-700">{pendingVideosCount} pending</span>
+                <span className="text-slate-300">·</span>
+                <span className="text-emerald-700">{approvedVideosCount} approved</span>
+                <span className="text-slate-300">·</span>
+                <span>{rejectedVideosCount} rejected</span>
+              </div>
+            )}
+          </div>
 
-          {/* Tab 1: Channel-Wise Video Moderation Queue */}
-          {activeTab === 'moderation' && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                loadModerationVideos();
+                loadPendingCounters();
+                loadAuditUsers();
+                loadSupportThreads();
+              }}
+              disabled={isLoadingVideos}
+              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] text-xs font-semibold text-[#475569] hover:text-[#0F172A] flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              title="Refresh all admin data"
+            >
+              <RefreshCw size={13} className={isLoadingVideos ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Global Action Alert Banner (when non-moderation action fires) */}
+        {actionMessage && (
+          <div
+            className={`mx-4 mt-3 px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 font-medium shrink-0 ${
+              actionType === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : actionType === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-blue-50 border-blue-200 text-blue-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {actionType === 'success' ? (
+                <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+              ) : actionType === 'warning' ? (
+                <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+              ) : (
+                <Coins size={15} className="text-[#2563EB] shrink-0" />
+              )}
+              <span className="truncate">{actionMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionMessage(null)}
+              className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* Tab 1: Full-Bleed Edge-to-Edge Moderation Workspace */}
+        {activeTab === 'moderation' ? (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white">
             <AdminModerationTab
               videos={moderationVideos}
               auditUsers={auditUsers}
@@ -571,7 +701,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 loadAuditUsers();
               }}
             />
-          )}
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto bg-[#F8FAFC] p-4 sm:p-6">
+            <div className="max-w-6xl mx-auto space-y-5 pb-12">
 
       {/* Tab 2: Users & Creator Roles Management (With Approvals, Blocking, Deletion) */}
       {activeTab === 'creators' && (() => {
@@ -1126,7 +1259,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {activeTab === 'push' && (
         <AdminPushNotificationTab auditUsers={auditUsers} />
       )}
-        </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Category Create / Edit Modal */}

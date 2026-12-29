@@ -19,6 +19,7 @@ interface HLSPlayerProps {
   poster?: string;
   autoPlay?: boolean;
   className?: string;
+  showSourceBadge?: boolean;
   onTimeUpdate?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
 }
@@ -28,6 +29,7 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
   poster,
   autoPlay = true,
   className = '',
+  showSourceBadge = true,
   onTimeUpdate,
   onEnded,
 }) => {
@@ -568,25 +570,29 @@ export const HLSPlayer: React.FC<HLSPlayerProps> = ({
         }`}
       >
         {/* Top Bar (Active Quality Pill) */}
-        <div className="p-4 flex items-center justify-between pointer-events-auto bg-gradient-to-b from-black/80 via-black/40 to-transparent">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/10 text-[10px] font-mono text-emerald-400 font-semibold flex items-center gap-1.5 backdrop-blur-md">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              {isHls
-                ? (activeHeight ? `${activeHeight}p` : 'HLS ABR')
-                : (activeHeight ? `${activeHeight}p` : 'Direct MP4')}
-            </span>
-            {isHls && currentLevelIndex === -1 && (
-              <span className="text-[10px] text-slate-400 font-mono">Seamless Auto</span>
-            )}
-            {isHls && currentLevelIndex !== -1 && (
-              <span className="text-[10px] text-blue-400 font-mono font-semibold">Locked</span>
-            )}
-            {!isHls && (
-              <span className="text-[10px] text-amber-400 font-mono">Direct Source</span>
-            )}
+        {showSourceBadge ? (
+          <div className="p-4 flex items-center justify-between pointer-events-auto bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/10 text-[10px] font-mono text-emerald-400 font-semibold flex items-center gap-1.5 backdrop-blur-md">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {isHls
+                  ? (activeHeight ? `${activeHeight}p` : 'HLS ABR')
+                  : (activeHeight ? `${activeHeight}p` : 'Direct MP4')}
+              </span>
+              {isHls && currentLevelIndex === -1 && (
+                <span className="text-[10px] text-slate-400 font-mono">Seamless Auto</span>
+              )}
+              {isHls && currentLevelIndex !== -1 && (
+                <span className="text-[10px] text-blue-400 font-mono font-semibold">Locked</span>
+              )}
+              {!isHls && (
+                <span className="text-[10px] text-amber-400 font-mono">Direct Source</span>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div />
+        )}
 
         {/* Center Big Play Button (when paused) */}
         {!isPlaying && !isBuffering && (

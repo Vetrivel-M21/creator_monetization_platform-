@@ -513,6 +513,8 @@ export function App() {
     );
   }
 
+  const isFullBleedAdmin = activeTab === 'admin' && user?.role === 'admin';
+
   return (
     <div className="ott-shell">
       {/* Toast Notification */}
@@ -523,130 +525,135 @@ export function App() {
         </div>
       )}
 
-      {/* Desktop Left Sidebar (Fixed) */}
-      <Sidebar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        user={user}
-        onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onLogout={handleLogout}
-        onOpenSupport={() => (user ? setIsSupportOpen(true) : setIsAuthOpen(true))}
-        onOpenTerms={() => setLegalModalState({ isOpen: true, tab: 'terms' })}
-        onOpenPrivacy={() => setLegalModalState({ isOpen: true, tab: 'privacy' })}
-      />
-
-      {/* Main Center Content Column (Header + Dynamic View) */}
-      <div className="ott-main-column">
-        {/* Sticky Header */}
-        <Header
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
+      {isFullBleedAdmin ? (
+        <AdminView
+          videos={videos}
           user={user}
-          kyc={null}
-          onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
-          onOpenAuth={() => setIsAuthOpen(true)}
+          onBackToApp={() => setActiveTab('discover')}
           onLogout={handleLogout}
-          onNavigateStudio={handleNavigateStudio}
-          onOpenKYC={() => (user ? setIsKYCOpen(true) : setIsAuthOpen(true))}
-          onNavigateAdmin={() => setActiveTab('admin')}
-          onOpenSupport={() => (user ? setIsSupportOpen(true) : setIsAuthOpen(true))}
+          onModerateSuccess={loadVideos}
+          onSelectVideo={(v) => setTheaterVideo(v)}
         />
+      ) : (
+        <>
+          {/* Desktop Left Sidebar (Fixed) */}
+          <Sidebar
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            user={user}
+            onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            onLogout={handleLogout}
+            onOpenSupport={() => (user ? setIsSupportOpen(true) : setIsAuthOpen(true))}
+            onOpenTerms={() => setLegalModalState({ isOpen: true, tab: 'terms' })}
+            onOpenPrivacy={() => setLegalModalState({ isOpen: true, tab: 'privacy' })}
+          />
 
-        {/* Scrollable Main View Container (Sidebar & Header remain fixed) */}
-        <main className="ott-scroll-view">
-          {activeTab === 'discover' && (
-            <ExploreView
-              videos={filteredVideos}
-              onSelectVideo={handleOpenVideo}
-              onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
-            />
-          )}
-
-          {activeTab === 'feed' && (
-            <div className="min-h-[calc(100dvh-140px)] flex justify-center">
-              <ReelsFeed
-                videos={filteredVideos}
-                subscribedCreators={subscribedCreatorsMap}
-                bookmarkedVideos={bookmarkedVideosMap}
-                likedVideos={likedVideosMap}
-                commentsMap={commentsMap}
-                onLike={handleLike}
-                onBookmark={handleBookmark}
-                onShare={handleShare}
-                onSubscribe={handleSubscribe}
-                onOpenComments={handleOpenComments}
-                onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
-                onWatchTick={() => {}}
-              />
-            </div>
-          )}
-
-          {activeTab === 'subscriptions' && (
-            <SubscriptionsView
-              videos={subscribedVideos}
-              creators={subscribedCreatorsList}
-              isSignedIn={!!user}
+          {/* Main Center Content Column (Header + Dynamic View) */}
+          <div className="ott-main-column">
+            {/* Sticky Header */}
+            <Header
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              user={user}
+              kyc={null}
+              onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
               onOpenAuth={() => setIsAuthOpen(true)}
-              onSelectVideo={handleOpenVideo}
-              onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
+              onLogout={handleLogout}
+              onNavigateStudio={handleNavigateStudio}
+              onOpenKYC={() => (user ? setIsKYCOpen(true) : setIsAuthOpen(true))}
+              onNavigateAdmin={() => setActiveTab('admin')}
+              onOpenSupport={() => (user ? setIsSupportOpen(true) : setIsAuthOpen(true))}
             />
-          )}
 
-          {activeTab === 'library' && (
-            <LibraryView
-              savedVideos={savedVideos}
-              likedVideos={likedVideosList}
-              historyVideos={historyVideosList}
-              onSelectVideo={handleOpenVideo}
-              onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
-            />
-          )}
+            {/* Scrollable Main View Container (Sidebar & Header remain fixed) */}
+            <main className="ott-scroll-view">
+              {activeTab === 'discover' && (
+                <ExploreView
+                  videos={filteredVideos}
+                  onSelectVideo={handleOpenVideo}
+                  onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
+                />
+              )}
 
-          {activeTab === 'studio' && (
-            <StudioView
-              user={
-                user || {
-                  id: 'usr-guest',
-                  name: 'Creator Partner',
-                  handle: 'creator',
-                  email: 'creator@aura.com',
-                  role: 'creator',
-                  tier: 'Silver',
-                  balance: 250,
-                  subscribersCount: 142,
-                }
-              }
-              videos={videos}
-              wallet={wallet}
-              quota={quota}
-              activeSubTab={studioSubTab}
-              onSubTabChange={(tab) => setStudioSubTab(tab)}
-              onOpenUpload={() => setIsUploadOpen(true)}
-              onOpenKYC={() => setIsKYCOpen(true)}
-              onOpenWithdraw={() => setIsWithdrawOpen(true)}
-              onSelectVideo={(video) => setTheaterVideo(video)}
-              onUserUpdate={(updated) => setUser(updated)}
-            />
-          )}
+              {activeTab === 'feed' && (
+                <div className="min-h-[calc(100dvh-140px)] flex justify-center">
+                  <ReelsFeed
+                    videos={filteredVideos}
+                    subscribedCreators={subscribedCreatorsMap}
+                    bookmarkedVideos={bookmarkedVideosMap}
+                    likedVideos={likedVideosMap}
+                    commentsMap={commentsMap}
+                    onLike={handleLike}
+                    onBookmark={handleBookmark}
+                    onShare={handleShare}
+                    onSubscribe={handleSubscribe}
+                    onOpenComments={handleOpenComments}
+                    onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
+                    onWatchTick={() => {}}
+                  />
+                </div>
+              )}
 
-          {activeTab === 'admin' && user?.role === 'admin' && (
-            <AdminView
-              videos={videos}
-              onModerateSuccess={loadVideos}
-              onSelectVideo={(v) => setTheaterVideo(v)}
-            />
-          )}
-        </main>
-      </div>
+              {activeTab === 'subscriptions' && (
+                <SubscriptionsView
+                  videos={subscribedVideos}
+                  creators={subscribedCreatorsList}
+                  isSignedIn={!!user}
+                  onOpenAuth={() => setIsAuthOpen(true)}
+                  onSelectVideo={handleOpenVideo}
+                  onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
+                />
+              )}
 
-      {/* Mobile Bottom Navigation Bar (Hidden on Desktop) */}
-      <MobileNav
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        user={user}
-        onOpenAuth={() => setIsAuthOpen(true)}
-      />
+              {activeTab === 'library' && (
+                <LibraryView
+                  savedVideos={savedVideos}
+                  likedVideos={likedVideosList}
+                  historyVideos={historyVideosList}
+                  onSelectVideo={handleOpenVideo}
+                  onNavigateTab={(tab) => setActiveTab(tab as MainNavTab)}
+                />
+              )}
+
+              {activeTab === 'studio' && (
+                <StudioView
+                  user={
+                    user || {
+                      id: 'usr-guest',
+                      name: 'Creator Partner',
+                      handle: 'creator',
+                      email: 'creator@aura.com',
+                      role: 'creator',
+                      tier: 'Silver',
+                      balance: 250,
+                      subscribersCount: 142,
+                    }
+                  }
+                  videos={videos}
+                  wallet={wallet}
+                  quota={quota}
+                  activeSubTab={studioSubTab}
+                  onSubTabChange={(tab) => setStudioSubTab(tab)}
+                  onOpenUpload={() => setIsUploadOpen(true)}
+                  onOpenKYC={() => setIsKYCOpen(true)}
+                  onOpenWithdraw={() => setIsWithdrawOpen(true)}
+                  onSelectVideo={(video) => setTheaterVideo(video)}
+                  onUserUpdate={(updated) => setUser(updated)}
+                />
+              )}
+            </main>
+          </div>
+
+          {/* Mobile Bottom Navigation Bar (Hidden on Desktop) */}
+          <MobileNav
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            user={user}
+            onOpenAuth={() => setIsAuthOpen(true)}
+          />
+        </>
+      )}
 
       {/* Modals & Slide-overs */}
       <AuthModal
