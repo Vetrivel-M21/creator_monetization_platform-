@@ -41,17 +41,49 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
   const [rawVideoFile, setRawVideoFile] = useState<File | null>(null);
   const [rawThumbnailFile, setRawThumbnailFile] = useState<File | null>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      categoryService.fetchCategories()
-        .then((cats) => {
-          if (cats && cats.length > 0) {
-            setCategories(cats);
-            setCategory(cats[0].slug);
-          }
-        })
-        .catch((err) => console.error('Failed to fetch categories:', err));
+  const revokeBlobUrl = (url: string) => {
+    if (url && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url);
     }
+  };
+
+  const resetForm = () => {
+    setTitle('');
+    setDescription('');
+    setVideoUrl((prev) => {
+      revokeBlobUrl(prev);
+      return '';
+    });
+    setSelectedFileName(null);
+    setVideoFileSize(null);
+    setThumbnailUrl((prev) => {
+      revokeBlobUrl(prev);
+      return '';
+    });
+    setThumbnailFileName(null);
+    setVideoType('landscape');
+    setDurationBucket('10m');
+    setTagsInput('#creator, #media, #aura');
+    setIsSubmitting(false);
+    setError(null);
+    setSuccess(false);
+    setRawVideoFile(null);
+    setRawThumbnailFile(null);
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      resetForm();
+      return;
+    }
+    categoryService.fetchCategories()
+      .then((cats) => {
+        if (cats && cats.length > 0) {
+          setCategories(cats);
+          setCategory(cats[0].slug);
+        }
+      })
+      .catch((err) => console.error('Failed to fetch categories:', err));
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -65,9 +97,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
       setVideoFileSize(`${sizeMB} MB`);
       const objectUrl = URL.createObjectURL(file);
-      setVideoUrl(objectUrl);
+      setVideoUrl((prev) => {
+        revokeBlobUrl(prev);
+        return objectUrl;
+      });
       setError(null);
     }
+    e.target.value = '';
   };
 
   // Handle Thumbnail Image File Selection (Local upload)
@@ -77,9 +113,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
       setRawThumbnailFile(file);
       setThumbnailFileName(file.name);
       const objectUrl = URL.createObjectURL(file);
-      setThumbnailUrl(objectUrl);
+      setThumbnailUrl((prev) => {
+        revokeBlobUrl(prev);
+        return objectUrl;
+      });
       setError(null);
     }
+    e.target.value = '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -139,6 +179,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onUpl
 
       setSuccess(true);
       setTimeout(() => {
+        resetForm();
         onUploadSuccess();
         onClose();
       }, 1200);
