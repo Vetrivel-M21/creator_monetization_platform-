@@ -663,46 +663,50 @@ func ListVideos(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := `
-		SELECT id, user_id, creator_name, creator_tier, title, description, category, COALESCE(video_type, 'landscape'),
-		       duration_minutes, video_url, COALESCE(hls_url, ''), thumbnail_url, status, 
-		       COALESCE(transcode_status, 'ready'), views_count, likes_count, 
-		       shares_count, comments_count, total_watch_mins, total_earned, created_at, updated_at
-		FROM videos
+		SELECT v.id, v.user_id, v.creator_name,
+		       COALESCE(NULLIF(u.channel_name, ''), NULLIF(u.name, ''), v.creator_name),
+		       COALESCE(u.channel_logo, ''),
+		       v.creator_tier, v.title, COALESCE(v.description, ''), v.category, COALESCE(v.video_type, 'landscape'),
+		       v.duration_minutes, COALESCE(v.video_url, ''), COALESCE(v.hls_url, ''), COALESCE(v.thumbnail_url, ''), v.status, 
+		       COALESCE(v.transcode_status, 'ready'), v.views_count, v.likes_count, 
+		       v.shares_count, v.comments_count, v.total_watch_mins, v.total_earned, v.created_at, v.updated_at
+		FROM videos v
+		LEFT JOIN users u ON u.id = v.user_id
 		WHERE 1=1
 	`
 	var args []interface{}
 
 	videoID := r.URL.Query().Get("id")
 	if videoID != "" {
-		query += " AND id = ?"
+		query += " AND v.id = ?"
 		args = append(args, videoID)
 	}
 
 	if creatorID != "" {
-		query += " AND user_id = ?"
+		query += " AND v.user_id = ?"
 		args = append(args, creatorID)
 		if statusFilter != "" && statusFilter != "all" {
-			query += " AND status = ?"
+			query += " AND v.status = ?"
 			args = append(args, statusFilter)
 		}
 	} else if statusFilter == "all" {
 		// No status restriction
 	} else if statusFilter != "" {
-		query += " AND status = ?"
+		query += " AND v.status = ?"
 		args = append(args, statusFilter)
 	} else {
 		// Default public feed: only approved videos
-		query += " AND status = 'approved'"
+		query += " AND v.status = 'approved'"
 	}
 
 	if cat != "" && strings.ToLower(cat) != "all" {
-		query += " AND category = ?"
+		query += " AND v.category = ?"
 		args = append(args, strings.ToLower(cat))
 	}
 
 	videoType := r.URL.Query().Get("video_type")
 	if videoType != "" && videoType != "all" {
-		query += " AND (video_type = ? OR (video_type IS NULL AND ? = 'landscape'))"
+		query += " AND (v.video_type = ? OR (v.video_type IS NULL AND ? = 'landscape'))"
 		args = append(args, videoType, videoType)
 	}
 
@@ -711,12 +715,25 @@ func ListVideos(w http.ResponseWriter, r *http.Request) {
 		search = strings.TrimSpace(r.URL.Query().Get("q"))
 	}
 	if search != "" {
-		query += " AND (title LIKE ? OR description LIKE ? OR creator_name LIKE ?)"
+		query += " AND (v.title LIKE ? OR v.description LIKE ? OR v.creator_name LIKE ?)"
 		pattern := "%" + search + "%"
 		args = append(args, pattern, pattern, pattern)
 	}
 
-	query += " ORDER BY created_at DESC"
+	query += " ORDER BY v.created_at DESC"
+
+	likedSet := map[string]bool{}
+	if claims := middleware.GetUserFromContext(r); claims != nil && claims.UserID != "" {
+		if lRows, lErr := database.DB.QueryContext(r.Context(), "SELECT video_id FROM video_likes WHERE user_id = ?", claims.UserID); lErr == nil {
+			for lRows.Next() {
+				var vid string
+				if err := lRows.Scan(&vid); err == nil {
+					likedSet[vid] = true
+				}
+			}
+			lRows.Close()
+		}
+	}
 
 	rows, err := database.DB.QueryContext(r.Context(), query, args...)
 	if err != nil {
@@ -730,11 +747,13 @@ func ListVideos(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var v models.Video
 		if err := rows.Scan(
-			&v.ID, &v.UserID, &v.CreatorName, &v.CreatorTier, &v.Title, &v.Description, &v.Category, &v.VideoType,
+			&v.ID, &v.UserID, &v.CreatorName, &v.ChannelName, &v.ChannelLogo,
+			&v.CreatorTier, &v.Title, &v.Description, &v.Category, &v.VideoType,
 			&v.DurationMinutes, &v.VideoURL, &v.HLSURL, &v.ThumbnailURL, &v.Status, &v.TranscodeStatus,
 			&v.ViewsCount, &v.LikesCount, &v.SharesCount, &v.CommentsCount, &v.TotalWatchMins,
 			&v.TotalEarned, &v.CreatedAt, &v.UpdatedAt,
 		); err == nil {
+			v.IsLiked = likedSet[v.ID]
 			if v.TranscodeStatus == "ready" || v.HLSURL != "" {
 				token, _ := playback.GeneratePlaybackToken(v.ID, 4*time.Hour)
 				v.HLSURL = fmt.Sprintf("%s/api/playback/%s/master.m3u8?token=%s", baseURL, v.ID, token)
@@ -858,33 +877,108 @@ func CreateVideo(w http.ResponseWriter, r *http.Request) {
 }
 
 func LikeVideo(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r)
+	if claims == nil || claims.UserID == "" {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	videoID := chi.URLParam(r, "id")
 	var req struct {
-		Unlike bool `json:"unlike"`
+		Unlike *bool `json:"unlike,omitempty"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	if req.Unlike {
-		_, _ = database.DB.ExecContext(r.Context(), "UPDATE videos SET likes_count = CASE WHEN likes_count > 0 THEN likes_count - 1 ELSE 0 END WHERE id = ?", videoID)
-	} else {
-		_, _ = database.DB.ExecContext(r.Context(), "UPDATE videos SET likes_count = likes_count + 1 WHERE id = ?", videoID)
+	tx, err := database.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "database transaction error")
+		return
 	}
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "success", "action": "like"})
+	defer tx.Rollback()
+
+	var currentCount int64
+	if err := tx.QueryRowContext(r.Context(), "SELECT likes_count FROM videos WHERE id = ?", videoID).Scan(&currentCount); err != nil {
+		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+
+	var existingID string
+	alreadyLiked := tx.QueryRowContext(r.Context(), "SELECT id FROM video_likes WHERE video_id = ? AND user_id = ?", videoID, claims.UserID).Scan(&existingID) == nil
+
+	wantLiked := !alreadyLiked
+	if req.Unlike != nil {
+		wantLiked = !(*req.Unlike)
+	}
+
+	finalLiked := alreadyLiked
+	if wantLiked && !alreadyLiked {
+		res, execErr := tx.ExecContext(r.Context(), "INSERT INTO video_likes (id, video_id, user_id, created_at) VALUES (?, ?, ?, ?)", randomID("lk"), videoID, claims.UserID, time.Now())
+		if execErr == nil {
+			if affected, _ := res.RowsAffected(); affected > 0 {
+				_, _ = tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = likes_count + 1 WHERE id = ?", videoID)
+				currentCount++
+				finalLiked = true
+			}
+		} else {
+			// Concurrent duplicate insert: treat as already liked
+			finalLiked = true
+		}
+	} else if !wantLiked && alreadyLiked {
+		res, execErr := tx.ExecContext(r.Context(), "DELETE FROM video_likes WHERE video_id = ? AND user_id = ?", videoID, claims.UserID)
+		if execErr == nil {
+			if affected, _ := res.RowsAffected(); affected > 0 {
+				_, _ = tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = CASE WHEN likes_count > 0 THEN likes_count - 1 ELSE 0 END WHERE id = ?", videoID)
+				if currentCount > 0 {
+					currentCount--
+				}
+				finalLiked = false
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to save like")
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"status":      "success",
+		"action":      "like",
+		"video_id":    videoID,
+		"liked":       finalLiked,
+		"likes_count": currentCount,
+	})
 }
 
 func ShareVideo(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
-	_, _ = database.DB.ExecContext(r.Context(), "UPDATE videos SET shares_count = shares_count + 1 WHERE id = ?", videoID)
-	jsonResponse(w, http.StatusOK, map[string]string{"status": "success", "action": "share"})
+	res, err := database.DB.ExecContext(r.Context(), "UPDATE videos SET shares_count = shares_count + 1 WHERE id = ?", videoID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to record share")
+		return
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	var sharesCount int64
+	_ = database.DB.QueryRowContext(r.Context(), "SELECT shares_count FROM videos WHERE id = ?", videoID).Scan(&sharesCount)
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"status":       "success",
+		"action":       "share",
+		"video_id":     videoID,
+		"shares_count": sharesCount,
+	})
 }
 
 func ListComments(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
 	rows, err := database.DB.QueryContext(r.Context(), `
-		SELECT id, video_id, user_id, user_name, content, created_at
-		FROM video_comments
-		WHERE video_id = ?
-		ORDER BY created_at DESC
+		SELECT c.id, c.video_id, c.user_id, c.user_name, COALESCE(u.channel_logo, ''), c.content, c.created_at
+		FROM video_comments c
+		LEFT JOIN users u ON u.id = c.user_id
+		WHERE c.video_id = ?
+		ORDER BY c.created_at DESC
 	`, videoID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -895,7 +989,7 @@ func ListComments(w http.ResponseWriter, r *http.Request) {
 	var comments []models.VideoComment
 	for rows.Next() {
 		var c models.VideoComment
-		if err := rows.Scan(&c.ID, &c.VideoID, &c.UserID, &c.UserName, &c.Content, &c.CreatedAt); err == nil {
+		if err := rows.Scan(&c.ID, &c.VideoID, &c.UserID, &c.UserName, &c.UserAvatar, &c.Content, &c.CreatedAt); err == nil {
 			comments = append(comments, c)
 		}
 	}
@@ -1322,8 +1416,6 @@ func GetCreatorEligibility(w http.ResponseWriter, r *http.Request) {
 
 type AdminVideoItem struct {
 	models.Video
-	ChannelName   string `json:"channel_name"`
-	ChannelLogo   string `json:"channel_logo,omitempty"`
 	CreatorEmail  string `json:"creator_email,omitempty"`
 	AccountStatus string `json:"account_status,omitempty"`
 	IsKYCVerified bool   `json:"is_kyc_verified"`

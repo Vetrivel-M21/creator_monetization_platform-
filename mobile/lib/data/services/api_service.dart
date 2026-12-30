@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
@@ -70,6 +71,7 @@ class ApiService {
     String category = 'All',
     String? videoType,
     String? search,
+    String? token,
   }) async {
     try {
       final queryParams = <String, String>{};
@@ -87,7 +89,9 @@ class ApiService {
         queryParameters: queryParams.isEmpty ? null : queryParams,
       );
 
-      final response = await http.get(uri).timeout(ApiConstants.requestTimeout);
+      final response = await http
+          .get(uri, headers: token != null && token.isNotEmpty ? _headers(token) : null)
+          .timeout(ApiConstants.requestTimeout);
       if (response.statusCode == 200) {
         final List data = jsonDecode(response.body);
         var list = data.map((json) => VideoModel.fromJson(json)).toList();
@@ -116,18 +120,20 @@ class ApiService {
     return [];
   }
 
-  Future<List<VideoModel>> fetchLandscapeVideos({String category = 'All'}) {
-    return fetchVideos(category: category, videoType: 'landscape');
+  Future<List<VideoModel>> fetchLandscapeVideos({String category = 'All', String? token}) {
+    return fetchVideos(category: category, videoType: 'landscape', token: token);
   }
 
-  Future<List<VideoModel>> fetchShorts() {
-    return fetchVideos(videoType: 'short');
+  Future<List<VideoModel>> fetchShorts({String? token}) {
+    return fetchVideos(videoType: 'short', token: token);
   }
 
-  Future<VideoModel?> fetchVideoById(String id) async {
+  Future<VideoModel?> fetchVideoById(String id, {String? token}) async {
     try {
       final uri = Uri.parse('$baseUrl/videos?id=$id&status=all');
-      final res = await http.get(uri).timeout(ApiConstants.requestTimeout);
+      final res = await http
+          .get(uri, headers: token != null && token.isNotEmpty ? _headers(token) : null)
+          .timeout(ApiConstants.requestTimeout);
       if (res.statusCode == 200) {
         final List data = jsonDecode(res.body);
         if (data.isNotEmpty) {
@@ -159,7 +165,7 @@ class ApiService {
   // Social Actions (Like, Share, View, Subscribe)
   // ─────────────────────────────────────────────────────────────────────────────
 
-  Future<bool> toggleLike(String videoId, {bool unlike = false, String? token}) async {
+  Future<Map<String, dynamic>?> toggleLike(String videoId, {bool unlike = false, String? token}) async {
     try {
       final res = await http
           .post(
@@ -169,21 +175,27 @@ class ApiService {
           )
           .timeout(ApiConstants.requestTimeout);
       _checkUnauthorized(res.statusCode, token);
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
-  Future<bool> shareVideo(String videoId, {String? token}) async {
+  Future<Map<String, dynamic>?> shareVideo(String videoId, {String? token}) async {
     try {
       final res = await http
           .post(Uri.parse('$baseUrl/videos/$videoId/share'), headers: _headers(token))
           .timeout(ApiConstants.requestTimeout);
       _checkUnauthorized(res.statusCode, token);
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -537,15 +549,26 @@ class ApiService {
     required String title,
     required String description,
     required String category,
-    required String videoType,
+    String? videoType,
     double? durationMinutes,
     String? durationBucket,
     String? token,
     void Function(double progress)? onProgress,
+    void Function(int sentBytes, int totalBytes)? onBytesProgress,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/videos/upload');
-      final request = http.MultipartRequest('POST', uri);
+      final request = _ProgressMultipartRequest(
+        'POST',
+        uri,
+        onProgress: (sent, total) {
+          if (total > 0) {
+            final ratio = (sent / total).clamp(0.0, 1.0);
+            onProgress?.call(ratio);
+            onBytesProgress?.call(sent, total);
+          }
+        },
+      );
 
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
@@ -554,12 +577,10 @@ class ApiService {
       request.fields['title'] = title;
       request.fields['description'] = description;
       request.fields['category'] = category;
-      request.fields['video_type'] = videoType;
-      if (durationMinutes != null && durationMinutes > 0) {
-        request.fields['duration_minutes'] = durationMinutes.toString();
-      }
-      if (durationBucket != null && durationBucket.isNotEmpty) {
-        request.fields['duration_bucket'] = durationBucket;
+      // Duration is detected authoritatively by ffprobe on the server;
+      // omit manual duration_minutes / duration_bucket overrides.
+      if (videoType != null && videoType.isNotEmpty) {
+        request.fields['video_type'] = videoType;
       }
 
       final videoFile = File(filePath);
@@ -1001,4 +1022,31 @@ class ApiService {
   static List<VideoModel> getMockVideos() => const [];
 
   List<VideoModel> getHomeShortsFallback() => const [];
+}
+
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(
+    super.method,
+    super.url, {
+    required this.onProgress,
+  });
+
+  final void Function(int bytesSent, int totalBytes) onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final byteStream = super.finalize();
+    final total = contentLength;
+    int bytesSent = 0;
+
+    final transformer = StreamTransformer<List<int>, List<int>>.fromHandlers(
+      handleData: (data, sink) {
+        bytesSent += data.length;
+        onProgress(bytesSent, total);
+        sink.add(data);
+      },
+    );
+
+    return http.ByteStream(byteStream.transform(transformer));
+  }
 }

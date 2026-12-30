@@ -42,6 +42,20 @@ function resolveComplianceRoute(pathname: string): ComplianceRoute | null {
   return null;
 }
 
+function resolveVideoIdFromLocation(): string | null {
+  const pathMatch = window.location.pathname.match(/^\/video\/([^/?#]+)/i);
+  if (pathMatch && pathMatch[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]);
+    } catch {
+      return pathMatch[1];
+    }
+  }
+  const params = new URLSearchParams(window.location.search);
+  const v = params.get('v');
+  return v && v.trim() ? v.trim() : null;
+}
+
 export function App() {
   const [complianceRoute, setComplianceRoute] = useState<ComplianceRoute | null>(() =>
     resolveComplianceRoute(window.location.pathname)
@@ -50,6 +64,14 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       setComplianceRoute(resolveComplianceRoute(window.location.pathname));
+      const vidId = resolveVideoIdFromLocation();
+      if (!vidId) {
+        setTheaterVideo(null);
+      } else {
+        videoService.getVideoById(vidId).then((found) => {
+          if (found) setTheaterVideo(found);
+        });
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -152,6 +174,23 @@ export function App() {
       // Public feed strictly contains approved videos only
       const feedData = await videoService.getFeed();
       setVideos(feedData);
+      if (authService.getStoredToken()) {
+        const syncedLikes: Record<string, boolean> = {};
+        feedData.forEach((v) => {
+          if (v.is_liked) syncedLikes[v.id] = true;
+        });
+        setLikedVideosMap(syncedLikes);
+        try {
+          localStorage.setItem('aura_liked_map', JSON.stringify(syncedLikes));
+        } catch {}
+      }
+      const deepLinkId = resolveVideoIdFromLocation();
+      if (deepLinkId) {
+        const match = feedData.find((v) => v.id === deepLinkId) || (await videoService.getVideoById(deepLinkId));
+        if (match) {
+          setTheaterVideo(match);
+        }
+      }
     } catch {
       // Fallback
       setVideos(videoService.getFallbackVideos());
@@ -274,6 +313,10 @@ export function App() {
 
   const handleOpenVideo = (video: Video) => {
     setTheaterVideo(video);
+    const targetPath = `/video/${encodeURIComponent(video.id)}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ videoId: video.id }, '', targetPath);
+    }
     setWatchHistoryIds((prev) => {
       const next = [video.id, ...prev.filter((id) => id !== video.id)].slice(0, 50);
       try {
@@ -284,6 +327,13 @@ export function App() {
     videoService.recordView(video.id).catch(() => {});
   };
 
+  const handleCloseTheater = () => {
+    setTheaterVideo(null);
+    if (window.location.pathname.startsWith('/video/') || new URLSearchParams(window.location.search).has('v')) {
+      window.history.pushState({}, '', '/');
+    }
+  };
+
   // Interaction Handlers
   const handleLike = async (videoId: string) => {
     if (!user) {
@@ -291,40 +341,42 @@ export function App() {
       return;
     }
     const isCurrentlyLiked = !!likedVideosMap[videoId];
-    const delta = isCurrentlyLiked ? -1 : 1;
+    const targetLiked = !isCurrentlyLiked;
+    const prevVideo = videos.find((v) => v.id === videoId) || (theaterVideo?.id === videoId ? theaterVideo : null);
+    const prevCount = prevVideo ? (prevVideo.likes_count ?? prevVideo.likes ?? 0) : 0;
+    const optimisticCount = Math.max(0, prevCount + (targetLiked ? 1 : -1));
 
-    setLikedVideosMap((prev) => {
-      const next = { ...prev, [videoId]: !isCurrentlyLiked };
-      try {
-        localStorage.setItem('aura_liked_map', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const applyLikeState = (liked: boolean, count: number) => {
+      setLikedVideosMap((prev) => {
+        const next = { ...prev, [videoId]: liked };
+        try {
+          localStorage.setItem('aura_liked_map', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === videoId
+            ? { ...v, is_liked: liked, likes: count, likes_count: count }
+            : v
+        )
+      );
+      setTheaterVideo((prev) =>
+        prev && prev.id === videoId
+          ? { ...prev, is_liked: liked, likes: count, likes_count: count }
+          : prev
+      );
+    };
 
-    setVideos((prev) =>
-      prev.map((v) =>
-        v.id === videoId
-          ? {
-              ...v,
-              likes: Math.max(0, (v.likes ?? v.likes_count ?? 0) + delta),
-              likes_count: Math.max(0, (v.likes_count ?? v.likes ?? 0) + delta),
-            }
-          : v
-      )
-    );
-    setTheaterVideo((prev) =>
-      prev && prev.id === videoId
-        ? {
-            ...prev,
-            likes: Math.max(0, (prev.likes ?? prev.likes_count ?? 0) + delta),
-            likes_count: Math.max(0, (prev.likes_count ?? prev.likes ?? 0) + delta),
-          }
-        : prev
-    );
+    applyLikeState(targetLiked, optimisticCount);
 
     try {
-      await videoService.likeVideo(videoId, isCurrentlyLiked);
+      const res = await videoService.likeVideo(videoId, isCurrentlyLiked);
+      if (typeof res?.likes_count === 'number') {
+        applyLikeState(Boolean(res.liked), res.likes_count);
+      }
     } catch {
+      applyLikeState(isCurrentlyLiked, prevCount);
       showToast('Could not update like right now');
     }
   };
@@ -343,22 +395,41 @@ export function App() {
 
   const handleShare = async (videoOrId: Video | string) => {
     const vid = typeof videoOrId === 'string' ? videos.find((v) => v.id === videoOrId) : videoOrId;
+    const shareUrl = vid
+      ? `${window.location.origin}/video/${encodeURIComponent(vid.id)}`
+      : window.location.origin;
+
     if (vid) {
-      videoService.shareVideo(vid.id).catch(() => {});
+      videoService.shareVideo(vid.id).then((res) => {
+        if (typeof res?.shares_count === 'number') {
+          setVideos((prev) =>
+            prev.map((v) => (v.id === vid.id ? { ...v, shares_count: res.shares_count } : v))
+          );
+          setTheaterVideo((prev) =>
+            prev && prev.id === vid.id ? { ...prev, shares_count: res.shares_count } : prev
+          );
+        }
+      }).catch(() => {});
     }
+
     if (navigator.share && vid) {
       try {
         await navigator.share({
           title: vid.title,
-          text: `Watch ${vid.title} on Aura Entertainment`,
-          url: window.location.href,
+          text: `Watch "${vid.title}" on Aura Entertainment`,
+          url: shareUrl,
         });
-      } catch {
-        // user dismissed share dialog
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
       }
-    } else {
-      navigator.clipboard.writeText(window.location.href);
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
       showToast('Video link copied to clipboard!');
+    } catch {
+      showToast(`Share link: ${shareUrl}`);
     }
   };
 
@@ -666,6 +737,7 @@ export function App() {
 
       <UploadModal
         isOpen={isUploadOpen}
+        quota={quota}
         onClose={() => setIsUploadOpen(false)}
         onUploadSuccess={() => {
           showToast('Video published successfully!');
@@ -677,7 +749,7 @@ export function App() {
       <TheaterModal
         video={theaterVideo}
         isOpen={!!theaterVideo}
-        onClose={() => setTheaterVideo(null)}
+        onClose={handleCloseTheater}
         onLike={handleLike}
         onShare={handleShare}
         onOpenComments={handleOpenComments}

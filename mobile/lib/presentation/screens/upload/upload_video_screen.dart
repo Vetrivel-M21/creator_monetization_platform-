@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player/video_player.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/services/api_service.dart';
@@ -26,44 +27,36 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
   String? _videoFileName;
   int _videoSizeBytes = 0;
 
+  VideoPlayerController? _previewController;
+  bool _isProbing = false;
+  Duration? _detectedDuration;
+  Size? _detectedSize;
+
   String? _thumbnailPath;
   String? _thumbnailFileName;
 
   late String _selectedFormat; // 'landscape' or 'short'
-  late String _selectedDurationBucket;
-  late double _selectedDurationMinutes;
-
-  static const List<Map<String, dynamic>> _durationBuckets = [
-    {'value': '30m', 'label': '30+ Min', 'note': 'Long-form episode', 'minutes': 30.0},
-    {'value': '20m', 'label': '20 - 29 Min', 'note': 'Deep-dive session', 'minutes': 20.0},
-    {'value': '10m', 'label': '10 - 19 Min', 'note': 'Standard feature', 'minutes': 10.0},
-    {'value': '5m', 'label': '5 - 9 Min', 'note': 'Mid-length release', 'minutes': 5.0},
-    {'value': '2m', 'label': '2 - 4 Min', 'note': 'Short & quick watch', 'minutes': 2.0},
-  ];
+  bool _formatOverridden = false;
 
   List<CategoryModel> _categories = [];
   CategoryModel? _selectedCategory;
 
   bool _isUploading = false;
   double _uploadProgress = 0.0;
+  int _sentBytes = 0;
+  int _totalBytes = 0;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
     _selectedFormat = widget.initialFormat;
-    if (_selectedFormat == 'short') {
-      _selectedDurationBucket = '2m';
-      _selectedDurationMinutes = 2.0;
-    } else {
-      _selectedDurationBucket = '10m';
-      _selectedDurationMinutes = 10.0;
-    }
     _loadCategories();
   }
 
   @override
   void dispose() {
+    _previewController?.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
     super.dispose();
@@ -81,19 +74,98 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
     }
   }
 
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(2)} GB';
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  String _formatDuration(Duration d) {
+    final totalSecs = d.inSeconds;
+    final hrs = totalSecs ~/ 3600;
+    final mins = (totalSecs % 3600) ~/ 60;
+    final secs = totalSecs % 60;
+    if (hrs > 0) {
+      return '$hrs:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  String _bucketLabelForDuration(Duration d) {
+    final mins = d.inSeconds / 60.0;
+    if (mins >= 30) return '30+ Min';
+    if (mins >= 20) return '20–29 Min';
+    if (mins >= 10) return '10–19 Min';
+    if (mins >= 5) return '5–9 Min';
+    return '2–4 Min';
+  }
+
+  Future<void> _probeLocalVideo(String path, String name) async {
+    setState(() {
+      _isProbing = true;
+      _detectedDuration = null;
+      _detectedSize = null;
+    });
+
+    final oldController = _previewController;
+    _previewController = null;
+    await oldController?.dispose();
+
+    final controller = VideoPlayerController.file(File(path));
+    try {
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      final dur = controller.value.duration;
+      final size = controller.value.size;
+      final inferredFormat =
+          size.width > 0 && size.height > size.width ? 'short' : 'landscape';
+
+      setState(() {
+        _previewController = controller;
+        _detectedDuration = dur;
+        _detectedSize = size;
+        _selectedFormat = inferredFormat;
+        _formatOverridden = false;
+        _isProbing = false;
+      });
+    } catch (_) {
+      await controller.dispose();
+      if (mounted) {
+        setState(() => _isProbing = false);
+      }
+    }
+
+    if (_titleController.text.trim().isEmpty) {
+      final clean = name
+          .replaceAll(RegExp(r'\.[^/.]+$'), '')
+          .replaceAll(RegExp(r'[_-]+'), ' ')
+          .trim();
+      if (clean.length >= 3) {
+        _titleController.text = clean.length > 120 ? clean.substring(0, 120) : clean;
+      }
+    }
+  }
+
   Future<void> _pickVideo() async {
     try {
-      final picked = await ImagePicker().pickVideo(
-        source: ImageSource.gallery,
-      );
+      final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
       if (picked != null && picked.path.isNotEmpty) {
         final size = await picked.length();
+        if (size > 1024 * 1024 * 1024) {
+          setState(() => _errorMessage = 'File exceeds 1 GB limit. Please compress and retry.');
+          return;
+        }
         setState(() {
           _videoPath = picked.path;
           _videoFileName = picked.name;
           _videoSizeBytes = size;
           _errorMessage = null;
         });
+        await _probeLocalVideo(picked.path, picked.name);
       }
     } catch (e) {
       setState(() => _errorMessage = 'Could not open system video picker: $e');
@@ -102,9 +174,7 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
 
   Future<void> _pickThumbnail() async {
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-      );
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
       if (picked != null && picked.path.isNotEmpty) {
         setState(() {
           _thumbnailPath = picked.path;
@@ -127,19 +197,21 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
     }
 
     if (_videoPath == null) {
-      setState(() => _errorMessage = 'Please select a video file to upload');
+      setState(() => _errorMessage = 'Please select a video file to upload.');
       return;
     }
 
     final title = _titleController.text.trim();
-    if (title.length < 3) {
-      setState(() => _errorMessage = 'Please enter a video title (at least 3 characters)');
+    if (title.length < 3 || title.length > 120) {
+      setState(() => _errorMessage = 'Title must be between 3 and 120 characters.');
       return;
     }
 
     setState(() {
       _isUploading = true;
-      _uploadProgress = 0.1;
+      _uploadProgress = 0.0;
+      _sentBytes = 0;
+      _totalBytes = _videoSizeBytes;
       _errorMessage = null;
     });
 
@@ -149,11 +221,19 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
       title: title,
       description: _descriptionController.text.trim(),
       category: _selectedCategory?.slug ?? 'promotion',
-      videoType: _selectedFormat,
-      durationMinutes: _selectedDurationMinutes,
-      durationBucket: _selectedDurationBucket,
+      videoType: _formatOverridden ? _selectedFormat : null,
       token: auth.token,
-      onProgress: (p) => setState(() => _uploadProgress = p),
+      onProgress: (p) {
+        if (mounted) setState(() => _uploadProgress = p);
+      },
+      onBytesProgress: (sent, total) {
+        if (mounted) {
+          setState(() {
+            _sentBytes = sent;
+            _totalBytes = total;
+          });
+        }
+      },
     );
 
     if (mounted) {
@@ -166,14 +246,14 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
-                Icon(Icons.check_circle_rounded, color: AppColors.emerald, size: 28),
+                Icon(Icons.check_circle_rounded, color: AppColors.emerald, size: 26),
                 SizedBox(width: 10),
-                Text('Upload Complete', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                Text('Upload Complete', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
               ],
             ),
-            content: Text(
-              'Your $_selectedFormat video has been submitted for moderation and CMAF ABR transcoding.',
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            content: const Text(
+              'Your video was submitted for review. Its exact duration and format are verified automatically on our server.',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
             ),
             actions: [
               ElevatedButton(
@@ -182,23 +262,26 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                   Navigator.pop(context);
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                child: const Text('Back to Feed', style: TextStyle(color: Colors.white)),
+                child: const Text('Done', style: TextStyle(color: Colors.white)),
               ),
             ],
           ),
         );
       } else {
-        setState(() => _errorMessage = 'Upload failed. Please check your network and try again.');
+        setState(() => _errorMessage = 'Upload failed. Please check your connection and try again.');
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isShort = _selectedFormat == 'short';
+    final percent = (_uploadProgress * 100).round().clamp(0, 100);
+
     return Scaffold(
       backgroundColor: AppColors.scaffoldBackground,
       appBar: AppBar(
-        title: const Text('Creator Studio Upload', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text('Upload Video', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -210,7 +293,7 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.roseLight,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.rose.withValues(alpha: 0.3)),
                 ),
                 child: Row(
@@ -226,248 +309,221 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
               const SizedBox(height: 16),
             ],
 
-            // 1. Format Selector (Landscape 16:9 vs Short 9:16)
-            const Text(
-              'Select Video Format',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildFormatCard(
-                    format: 'landscape',
-                    title: 'Landscape',
-                    aspect: '16:9 Wide',
-                    description: 'Standard long-form tutorials & reviews',
-                    icon: Icons.crop_16_9_rounded,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildFormatCard(
-                    format: 'short',
-                    title: 'Vertical Short',
-                    aspect: '9:16 Reel',
-                    description: '60s quick tips & highlights',
-                    icon: Icons.stay_current_portrait_rounded,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // 2. Target Duration Bucket (Tier Quotas)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Target Duration Bucket',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            // 1. Pick-First Video Selector / Preview Card
+            if (_videoPath == null)
+              InkWell(
+                onTap: _isUploading ? null : _pickVideo,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.4), width: 1.5),
                   ),
-                  child: Text(
-                    'Selected: $_selectedDurationBucket',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.video_call_rounded, color: AppColors.primary, size: 32),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Select Video to Upload',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'MP4 or MOV · up to 1 GB · length auto-detected',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _durationBuckets.map((bucket) {
-                final isSelected = _selectedDurationBucket == bucket['value'];
-                return InkWell(
-                  onTap: () {
-                    setState(() {
-                      _selectedDurationBucket = bucket['value'] as String;
-                      _selectedDurationMinutes = bucket['minutes'] as double;
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: (MediaQuery.of(context).size.width - 32 - 16) / 3,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isSelected ? AppColors.primary.withValues(alpha: 0.08) : AppColors.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSelected ? AppColors.primary : AppColors.surfaceBorder,
-                        width: isSelected ? 2 : 1,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              bucket['label'] as String,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                              ),
-                            ),
-                            if (isSelected)
-                              const Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primary),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          bucket['note'] as String,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isSelected ? AppColors.primary : AppColors.textSecondary,
-                            height: 1.1,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 20),
-
-            // 3. Video Master File
-            const Text(
-              'Video Master File',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 8),
-            InkWell(
-              onTap: _isUploading ? null : _pickVideo,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              )
+            else
+              Container(
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _videoPath != null ? AppColors.primary : AppColors.surfaceBorder,
-                    width: _videoPath != null ? 1.5 : 1,
-                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.surfaceBorder),
                 ),
-                child: Row(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
+                    if (_previewController != null && _previewController!.value.isInitialized)
+                      Container(
+                        color: Colors.black,
+                        width: double.infinity,
+                        height: isShort ? 220 : 185,
+                        alignment: Alignment.center,
+                        child: AspectRatio(
+                          aspectRatio: _previewController!.value.aspectRatio > 0
+                              ? _previewController!.value.aspectRatio
+                              : (isShort ? 9 / 16 : 16 / 9),
+                          child: VideoPlayer(_previewController!),
+                        ),
                       ),
-                      child: const Icon(Icons.video_file_outlined, color: AppColors.primary, size: 26),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
                         children: [
-                          Text(
-                            _videoFileName ?? 'Tap to browse MP4/MOV video',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: _videoPath != null ? FontWeight.w700 : FontWeight.w500,
-                              color: AppColors.textPrimary,
+                          const Icon(Icons.check_circle_rounded, color: AppColors.emerald, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _videoFileName ?? 'Selected video',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                                ),
+                                Text(
+                                  _formatBytes(_videoSizeBytes),
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _videoSizeBytes > 0
-                                ? '${(_videoSizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
-                                : 'Supports up to 1GB with CMAF transcoding',
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          TextButton(
+                            onPressed: _isUploading ? null : _pickVideo,
+                            child: const Text('Replace', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                           ),
                         ],
                       ),
                     ),
-                    Icon(
-                      _videoPath != null ? Icons.check_circle_rounded : Icons.file_upload_outlined,
-                      color: _videoPath != null ? AppColors.emerald : AppColors.textSecondary,
-                    ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
 
-            // 3. Custom Thumbnail Picker
-            const Text(
-              'Custom Thumbnail (Optional)',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 8),
-            InkWell(
-              onTap: _isUploading ? null : _pickThumbnail,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.all(12),
+            const SizedBox(height: 14),
+
+            // 2. Auto-Detected Details Card
+            if (_videoPath != null) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.surfaceBorder),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_thumbnailPath != null)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(_thumbnailPath!),
-                          width: 56,
-                          height: 40,
-                          fit: BoxFit.cover,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.auto_awesome_rounded, size: 15, color: AppColors.primary),
+                            SizedBox(width: 6),
+                            Text(
+                              'Auto-Detected Details',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                            ),
+                          ],
                         ),
-                      )
-                    else
-                      Container(
-                        width: 56,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppColors.scaffoldBackground,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.image_outlined, color: AppColors.textSecondary),
-                      ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _thumbnailFileName ?? 'Auto-generate from video or choose image',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                      ),
+                        if (_isProbing)
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                          ),
+                      ],
                     ),
-                    const Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.textSecondary),
+                    const SizedBox(height: 10),
+                    if (_detectedDuration != null && _detectedDuration!.inSeconds > 0) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _infoChip(
+                              Icons.schedule_rounded,
+                              'Duration',
+                              _formatDuration(_detectedDuration!),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _infoChip(
+                              isShort ? Icons.stay_current_portrait_rounded : Icons.crop_16_9_rounded,
+                              'Format',
+                              isShort ? '9:16 Short' : '16:9 Wide',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Counts in ${_bucketLabelForDuration(_detectedDuration!)} quota bucket'
+                          '${_detectedDuration!.inSeconds < 120 ? ' (under 2 min)' : ''}'
+                          ' · verified on server after upload',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _detectedSize != null && _detectedSize!.width > 0
+                                ? '${_detectedSize!.width.round()}×${_detectedSize!.height.round()}'
+                                : 'Server verifies dimensions',
+                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
+                          InkWell(
+                            onTap: _isUploading
+                                ? null
+                                : () {
+                                    setState(() {
+                                      _selectedFormat = isShort ? 'landscape' : 'short';
+                                      _formatOverridden = true;
+                                    });
+                                  },
+                            child: Text(
+                              'Switch to ${isShort ? 'Landscape' : 'Short'}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else
+                      const Text(
+                        'Exact duration and format will be verified automatically on our server after upload.',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
+              const SizedBox(height: 18),
+            ],
 
-            // 4. Video Details (Title & Description)
+            // 3. Title & Description
             const Text(
               'Video Details',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: _titleController,
+              maxLength: 120,
+              enabled: !_isUploading,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Video Title (e.g. Master Flutter Architecture)',
+                hintText: 'Title (3–120 characters)',
                 filled: true,
                 fillColor: AppColors.surface,
                 border: OutlineInputBorder(
@@ -480,12 +536,13 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             TextField(
               controller: _descriptionController,
               maxLines: 3,
+              enabled: !_isUploading,
               decoration: InputDecoration(
-                hintText: 'Tell viewers about your content...',
+                hintText: 'Tell viewers about your video...',
                 filled: true,
                 fillColor: AppColors.surface,
                 border: OutlineInputBorder(
@@ -498,12 +555,12 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            // 5. Category Dropdown
+            // 4. Category
             const Text(
               'Category',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 8),
             Container(
@@ -524,27 +581,107 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                       child: Text(c.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                     );
                   }).toList(),
-                  onChanged: (cat) => setState(() => _selectedCategory = cat),
+                  onChanged: _isUploading ? null : (cat) => setState(() => _selectedCategory = cat),
                 ),
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 16),
 
-            // 6. Upload Button & Progress
-            if (_isUploading) ...[
-              LinearProgressIndicator(
-                value: _uploadProgress > 0 ? _uploadProgress : null,
-                color: AppColors.primary,
-                backgroundColor: AppColors.surfaceBorder,
-              ),
-              const SizedBox(height: 10),
-              const Center(
-                child: Text(
-                  'Uploading master file to Creator Platform...',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            // 5. Optional Custom Thumbnail
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Custom Thumbnail (Optional)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+                if (_thumbnailPath != null)
+                  TextButton(
+                    onPressed: _isUploading
+                        ? null
+                        : () => setState(() {
+                              _thumbnailPath = null;
+                              _thumbnailFileName = null;
+                            }),
+                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: _isUploading ? null : _pickThumbnail,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.surfaceBorder),
+                ),
+                child: Row(
+                  children: [
+                    if (_thumbnailPath != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.file(
+                          File(_thumbnailPath!),
+                          width: isShort ? 38 : 64,
+                          height: isShort ? 60 : 40,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    else
+                      Container(
+                        width: 56,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.scaffoldBackground,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.image_outlined, color: AppColors.textSecondary),
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _thumbnailFileName ?? 'Auto-captures frame or choose JPG/PNG',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ),
+                    const Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.textSecondary),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
+            ),
+            const SizedBox(height: 22),
+
+            // 6. Live Progress & Publish Button
+            if (_isUploading) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    percent < 100 ? 'Uploading $percent%' : 'Finalizing on server…',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
+                  ),
+                  Text(
+                    _totalBytes > 0 ? '${_formatBytes(_sentBytes)} / ${_formatBytes(_totalBytes)}' : '',
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  minHeight: 6,
+                  value: _uploadProgress > 0 ? _uploadProgress : null,
+                  color: AppColors.primary,
+                  backgroundColor: AppColors.surfaceBorder,
+                ),
+              ),
+              const SizedBox(height: 14),
             ],
 
             SizedBox(
@@ -553,7 +690,7 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                 onPressed: _isUploading ? null : _handleUpload,
                 icon: const Icon(Icons.cloud_upload_rounded, color: Colors.white),
                 label: Text(
-                  _isUploading ? 'Uploading...' : 'Publish to Platform',
+                  _isUploading ? 'Uploading…' : 'Publish for Review',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -563,88 +700,35 @@ class _UploadVideoScreenState extends State<UploadVideoScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildFormatCard({
-    required String format,
-    required String title,
-    required String aspect,
-    required String description,
-    required IconData icon,
-  }) {
-    final isSelected = _selectedFormat == format;
-
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _selectedFormat = format;
-          if (format == 'short' && _selectedDurationBucket != '2m' && _selectedDurationBucket != '5m') {
-            _selectedDurationBucket = '2m';
-            _selectedDurationMinutes = 2.0;
-          } else if (format == 'landscape' && _selectedDurationBucket == '2m') {
-            _selectedDurationBucket = '10m';
-            _selectedDurationMinutes = 10.0;
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary.withValues(alpha: 0.08) : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.surfaceBorder,
-            width: isSelected ? 2 : 1,
+  Widget _infoChip(IconData icon, String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.scaffoldBackground,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.surfaceBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 12, color: AppColors.textSecondary),
+              const SizedBox(width: 4),
+              Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+            ],
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(icon, color: isSelected ? AppColors.primary : AppColors.textSecondary, size: 24),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primary : AppColors.surfaceBorder,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    aspect,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: isSelected ? Colors.white : AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: isSelected ? AppColors.primary : AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              description,
-              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.25),
-            ),
-          ],
-        ),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+        ],
       ),
     );
   }
 }
-

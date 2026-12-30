@@ -88,8 +88,10 @@ class _VideoCardState extends State<VideoCard> {
                 onTap: () {
                   Navigator.pop(ctx);
                   InviteShareService.shareVideo(
-                    widget.video.title,
+                    videoId: widget.video.id,
+                    title: widget.video.title,
                     creatorName: widget.video.creatorName,
+                    thumbnailUrl: widget.video.thumbnailUrl,
                   );
                 },
               ),

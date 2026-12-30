@@ -14,6 +14,7 @@ import '../earnings/earnings_screen.dart';
 import '../support/support_screen.dart';
 import '../legal/legal_screen.dart';
 import '../onboarding/initial_permissions_screen.dart';
+import '../../widgets/user_avatar.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -260,13 +261,21 @@ class ProfileScreen extends StatelessWidget {
 
               final api = ApiService();
 
-              // 1. Upload logo if a new one was picked
+              // 1. Upload logo if a new one was picked — surface errors instead of faking success
               String? newLogoUrl;
               if (pickedLogoPath != null) {
                 newLogoUrl = await api.uploadChannelLogo(
                   token: token,
                   filePath: pickedLogoPath!,
                 );
+                if (newLogoUrl == null || newLogoUrl.isEmpty) {
+                  setModalState(() {
+                    isSaving = false;
+                    errorMessage =
+                        'Could not upload profile photo. Use a JPG, PNG, or WebP image under 5 MB and try again.';
+                  });
+                  return;
+                }
               }
 
               // 2. Update profile personal data & channel info
@@ -411,14 +420,10 @@ class ProfileScreen extends StatelessWidget {
                                       File(pickedLogoPath!),
                                       fit: BoxFit.cover,
                                     )
-                                  : Image.network(
-                                      user.displayAvatar,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(
-                                        Icons.person_rounded,
-                                        size: 40,
-                                        color: AppColors.textSecondary,
-                                      ),
+                                  : UserAvatar(
+                                      imageUrl: user.displayAvatar,
+                                      name: user.displayName,
+                                      radius: 40,
                                     ),
                             ),
                           ),
@@ -667,10 +672,12 @@ class ProfileScreen extends StatelessWidget {
                       Stack(
                         alignment: Alignment.bottomRight,
                         children: [
-                          CircleAvatar(
+                          UserAvatar(
+                            imageUrl: user.displayAvatar,
+                            name: user.displayName,
                             radius: 44,
-                            backgroundColor: AppColors.scaffoldBackground,
-                            backgroundImage: NetworkImage(user.displayAvatar),
+                            borderColor: AppColors.surfaceBorder,
+                            borderWidth: 2,
                           ),
                           if (user.isKycVerified)
                             Container(

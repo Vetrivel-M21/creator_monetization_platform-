@@ -5,6 +5,7 @@ import '../../data/services/api_service.dart';
 import '../../data/services/auth_service.dart';
 import 'auth_required_dialog.dart';
 import 'report_block_sheet.dart';
+import 'user_avatar.dart';
 
 class CommentsSheet extends StatefulWidget {
   final String videoId;
@@ -79,7 +80,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       id: 'cmt-${now.millisecondsSinceEpoch}',
       videoId: widget.videoId,
       author: userName,
-      avatar: currentUser?.displayAvatar ?? 'https://api.dicebear.com/7.x/bottts/svg?seed=$userId',
+      avatar: currentUser?.displayAvatar ?? '',
       text: text,
       likes: 0,
       createdAt: now,
@@ -220,10 +221,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
                           return Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              CircleAvatar(
+                              UserAvatar(
+                                imageUrl: c.avatar,
+                                name: c.author,
                                 radius: 17,
-                                backgroundColor: AppColors.secondaryBadge,
-                                backgroundImage: NetworkImage(c.avatar),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -307,16 +308,17 @@ class _CommentsSheetState extends State<CommentsSheet> {
             color: AppColors.surface,
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: AppColors.secondaryBadge,
-                  backgroundImage: auth.currentUser != null
-                      ? NetworkImage(auth.currentUser!.displayAvatar)
-                      : null,
-                  child: auth.currentUser == null
-                      ? const Icon(Icons.person_outline, size: 18, color: AppColors.textSecondary)
-                      : null,
-                ),
+                auth.currentUser != null
+                    ? UserAvatar(
+                        imageUrl: auth.currentUser!.displayAvatar,
+                        name: auth.currentUser!.displayName,
+                        radius: 16,
+                      )
+                    : const CircleAvatar(
+                        radius: 16,
+                        backgroundColor: AppColors.secondaryBadge,
+                        child: Icon(Icons.person_outline, size: 18, color: AppColors.textSecondary),
+                      ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Container(

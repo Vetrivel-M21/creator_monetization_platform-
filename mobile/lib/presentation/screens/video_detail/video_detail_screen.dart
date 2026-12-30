@@ -12,6 +12,7 @@ import '../../../data/services/library_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
 import '../../widgets/report_block_sheet.dart';
+import '../../widgets/user_avatar.dart';
 
 class VideoQualityOption {
   final String label;
@@ -96,9 +97,12 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
   }
 
   void _bootstrapVideo() {
-    // Restore saved & liked state from LibraryService
+    final auth = AuthService.instance;
     final isSaved = _library.isSaved(_currentVideo.id);
-    final isLiked = _library.isLiked(_currentVideo.id);
+    // Prefer server-verified isLiked when signed in; fall back to local cache for guests
+    final isLiked = auth.isLoggedIn
+        ? _currentVideo.isLiked
+        : _library.isLiked(_currentVideo.id);
     _currentVideo = _currentVideo.copyWith(isSaved: isSaved, isLiked: isLiked);
 
     _initializePlayer();
@@ -121,7 +125,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
   }
 
   Future<void> _fetchVideoAndBootstrap(String vid) async {
-    final fetched = await _api.fetchVideoById(vid);
+    final fetched = await _api.fetchVideoById(vid, token: AuthService.instance.token);
     if (fetched != null && mounted) {
       setState(() {
         _currentVideo = fetched;
@@ -799,23 +803,72 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
       if (!loggedIn) return;
     }
 
-    final newLiked = !_currentVideo.isLiked;
+    final prevLiked = _currentVideo.isLiked;
+    final prevCount = _currentVideo.likesCount;
+    final newLiked = !prevLiked;
     setState(() {
       _currentVideo = _currentVideo.copyWith(
         isLiked: newLiked,
         likesCount: newLiked
-            ? _currentVideo.likesCount + 1
-            : (_currentVideo.likesCount > 0 ? _currentVideo.likesCount - 1 : 0),
+            ? prevCount + 1
+            : (prevCount > 0 ? prevCount - 1 : 0),
       );
     });
 
-    await _library.toggleLike(_currentVideo);
-
-    await _api.toggleLike(
+    final res = await _api.toggleLike(
       _currentVideo.id,
       unlike: !newLiked,
       token: auth.token,
     );
+
+    if (!mounted) return;
+    if (res != null) {
+      final serverLiked = res['liked'] == true;
+      final serverCount = (res['likes_count'] as num?)?.toInt() ?? _currentVideo.likesCount;
+      setState(() {
+        _currentVideo = _currentVideo.copyWith(
+          isLiked: serverLiked,
+          likesCount: serverCount,
+        );
+      });
+      if (_library.isLiked(_currentVideo.id) != serverLiked) {
+        await _library.toggleLike(_currentVideo);
+      }
+    } else {
+      setState(() {
+        _currentVideo = _currentVideo.copyWith(
+          isLiked: prevLiked,
+          likesCount: prevCount,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not update like. Please try again.')),
+      );
+    }
+  }
+
+  Future<void> _handleShare() async {
+    final shareFuture = _api.shareVideo(_currentVideo.id, token: AuthService.instance.token);
+    final ok = await InviteShareService.shareVideo(
+      videoId: _currentVideo.id,
+      title: _currentVideo.title,
+      creatorName: _currentVideo.creatorName,
+      thumbnailUrl: _currentVideo.thumbnailUrl,
+    );
+    final res = await shareFuture;
+    if (!mounted) return;
+    if (res != null && res['shares_count'] != null) {
+      setState(() {
+        _currentVideo = _currentVideo.copyWith(
+          sharesCount: (res['shares_count'] as num).toInt(),
+        );
+      });
+    }
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open share sheet. Please try again.')),
+      );
+    }
   }
 
   Future<void> _handleSubscribe() async {
@@ -1209,13 +1262,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
         actions: [
           IconButton(
             icon: const Icon(Icons.share_outlined, size: 20),
-            onPressed: () {
-              _api.shareVideo(_currentVideo.id);
-              InviteShareService.shareVideo(
-                _currentVideo.title,
-                creatorName: _currentVideo.creatorName,
-              );
-            },
+            onPressed: _handleShare,
           ),
           IconButton(
             icon: const Icon(Icons.flag_outlined, size: 20),
@@ -1296,8 +1343,10 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
 
                   const SizedBox(height: 14),
 
-                  // Action Buttons Row (Like, Share, Save)
-                  Row(
+                  // Action Buttons Row (Like, Comments, Share, Save)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                     children: [
                       // Like Pill
                       InkWell(
@@ -1377,6 +1426,32 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                       ),
                       const SizedBox(width: 10),
 
+                      // Share Pill
+                      InkWell(
+                        onTap: _handleShare,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: AppColors.scaffoldBackground,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.surfaceBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.share_outlined, size: 16, color: AppColors.textPrimary),
+                              const SizedBox(width: 6),
+                              Text(
+                                _currentVideo.sharesCount > 0 ? '${_currentVideo.sharesCount}' : 'Share',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+
                       // Save Pill
                       InkWell(
                         onTap: () async {
@@ -1417,6 +1492,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                       ),
                     ],
                   ),
+                  ),
 
                   const SizedBox(height: 16),
                   const Divider(),
@@ -1425,10 +1501,10 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
                   // Creator Channel Header
                   Row(
                     children: [
-                      CircleAvatar(
+                      UserAvatar(
+                        imageUrl: _currentVideo.creatorAvatar,
+                        name: _currentVideo.creatorName,
                         radius: 20,
-                        backgroundColor: AppColors.secondaryBadge,
-                        backgroundImage: NetworkImage(_currentVideo.creatorAvatar),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

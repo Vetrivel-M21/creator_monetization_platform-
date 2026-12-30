@@ -1,13 +1,15 @@
 package handlers
 
 import (
+	"errors"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,12 @@ import (
 	"creator-monetization-backend/services/push"
 	"creator-monetization-backend/services/transcode"
 )
+
+// probeVideoFunc allows tests to stub ffprobe while production uses transcode.ProbeVideo.
+var probeVideoFunc = transcode.ProbeVideo
+
+// extractThumbnailFunc allows tests to stub FFmpeg thumbnail extraction.
+var extractThumbnailFunc = transcode.ExtractThumbnailFrame
 
 // UploadVideo handles multipart video uploads, probes metadata, and queues CMAF ABR transcoding.
 func UploadVideo(w http.ResponseWriter, r *http.Request) {
@@ -120,36 +128,28 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	if thumbnailURL == "" {
 		autoThumbFilename := videoID + ".jpg"
 		autoThumbPath := filepath.Join("data", "thumbnails", autoThumbFilename)
-		if err := transcode.ExtractThumbnailFrame(r.Context(), masterLocalPath, autoThumbPath); err == nil {
+		if err := extractThumbnailFunc(r.Context(), masterLocalPath, autoThumbPath); err == nil {
 			thumbnailURL = "/thumbnails/" + autoThumbFilename
 		}
 	}
 
-	// Probe video duration (default fallback 2.0 min)
-	durationMinutes := 2.0
-	meta, pErr := transcode.ProbeVideo(r.Context(), masterLocalPath)
+	// Probe real video duration and dimensions on the server (single source of truth).
+	// Manual duration_bucket / duration_minutes form fields are intentionally ignored so
+	// creators cannot misclassify short clips into higher milestone quota buckets.
+	durationMinutes := 0.0
+	meta, pErr := probeVideoFunc(r.Context(), masterLocalPath)
 	if pErr == nil && meta.Duration > 0 {
 		durationMinutes = meta.Duration / 60.0
-	}
-
-	// User-selected duration bucket takes precedence if explicitly specified
-	if dStr := strings.TrimSpace(r.FormValue("duration_minutes")); dStr != "" {
-		if dVal, err := strconv.ParseFloat(dStr, 64); err == nil && dVal > 0 {
-			durationMinutes = dVal
+	} else if errors.Is(pErr, exec.ErrNotFound) {
+		log.Printf("[UploadVideo] ffprobe unavailable (%v); falling back to 2.0 min for %s", pErr, videoID)
+		durationMinutes = 2.0
+	} else {
+		_ = os.Remove(masterLocalPath)
+		if strings.HasPrefix(thumbnailURL, "/thumbnails/") {
+			_ = os.Remove(filepath.Join("data", strings.TrimPrefix(thumbnailURL, "/")))
 		}
-	} else if bStr := strings.TrimSpace(r.FormValue("duration_bucket")); bStr != "" {
-		switch strings.ToLower(bStr) {
-		case "30m":
-			durationMinutes = 30.0
-		case "20m":
-			durationMinutes = 20.0
-		case "10m":
-			durationMinutes = 10.0
-		case "5m":
-			durationMinutes = 5.0
-		case "2m":
-			durationMinutes = 2.0
-		}
+		jsonError(w, http.StatusBadRequest, "could not read video duration metadata; please upload a valid MP4, WebM, or MOV video")
+		return
 	}
 
 	// Lookup creator information
@@ -158,6 +158,7 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	var isActive bool
 	err = database.DB.QueryRowContext(r.Context(), "SELECT name, tier, is_active FROM users WHERE id = ?", claims.UserID).Scan(&creatorName, &creatorTier, &isActive)
 	if err != nil || !isActive {
+		_ = os.Remove(masterLocalPath)
 		http.Error(w, `{"error":"creator account is invalid or deactivated"}`, http.StatusForbidden)
 		return
 	}
@@ -165,10 +166,14 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	hlsURL := fmt.Sprintf("/api/playback/%s/master.m3u8", videoID)
 	videoURL := fmt.Sprintf("/api/playback/%s/master.mp4", videoID)
 
-	videoType := strings.TrimSpace(r.FormValue("video_type"))
+	videoType := strings.ToLower(strings.TrimSpace(r.FormValue("video_type")))
 	if videoType != "short" && videoType != "landscape" {
-		if pErr == nil && meta.Width > 0 && meta.Height > meta.Width {
-			videoType = "short"
+		if pErr == nil && meta.Width > 0 && meta.Height > 0 {
+			if meta.Height > meta.Width {
+				videoType = "short"
+			} else {
+				videoType = "landscape"
+			}
 		} else if durationMinutes <= 2.0 {
 			videoType = "short"
 		} else {

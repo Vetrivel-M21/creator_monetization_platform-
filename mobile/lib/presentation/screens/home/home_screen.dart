@@ -9,6 +9,7 @@ import '../../../data/services/notification_store.dart';
 import '../../widgets/video_card.dart';
 import '../../widgets/auth_sheet.dart';
 import '../../widgets/notification_center_sheet.dart';
+import '../../widgets/user_avatar.dart';
 import '../video_detail/video_detail_screen.dart';
 import '../search/search_screen.dart';
 import '../profile/profile_screen.dart';
@@ -229,10 +230,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                               )
-                            : CircleAvatar(
+                            : UserAvatar(
+                                imageUrl: auth.currentUser!.displayAvatar,
+                                name: auth.currentUser!.displayName,
                                 radius: 15,
-                                backgroundColor: AppColors.primary,
-                                backgroundImage: NetworkImage(auth.currentUser!.displayAvatar),
+                                borderColor: AppColors.primary.withValues(alpha: 0.3),
+                                borderWidth: 1,
                               ),
                       );
                     },

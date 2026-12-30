@@ -102,12 +102,11 @@ class UserModel {
 
   String get displayName => channelName.isNotEmpty ? channelName : (name.isNotEmpty ? name : 'Creator');
   String get displayAvatar {
-    if (channelLogo.isNotEmpty) {
-      if (channelLogo.startsWith('http')) return channelLogo;
-      final serverRoot = ApiConstants.baseUrl.replaceAll('/api', '');
-      return '$serverRoot$channelLogo';
+    final logo = channelLogo.trim();
+    if (logo.isNotEmpty) {
+      return ApiConstants.toAbsoluteUrl(logo);
     }
-    return 'https://api.dicebear.com/7.x/bottts/svg?seed=$id';
+    return '';
   }
 }
 

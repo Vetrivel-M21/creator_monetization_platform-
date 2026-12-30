@@ -186,6 +186,18 @@ func createTables(driver string) error {
 			FOREIGN KEY(creator_id) REFERENCES users(id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+		CREATE TABLE IF NOT EXISTS video_likes (
+			id VARCHAR(64) PRIMARY KEY,
+			video_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE KEY uq_video_like_pair (video_id, user_id),
+			KEY idx_video_likes_video (video_id),
+			KEY idx_video_likes_user (user_id),
+			FOREIGN KEY(video_id) REFERENCES videos(id) ON DELETE CASCADE,
+			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 		CREATE TABLE IF NOT EXISTS wallet_transactions (
 			id VARCHAR(64) PRIMARY KEY,
 			user_id VARCHAR(64) NOT NULL,
@@ -464,6 +476,14 @@ func createTables(driver string) error {
 			creator_id TEXT NOT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE (subscriber_id, creator_id)
+		);
+
+		CREATE TABLE IF NOT EXISTS video_likes (
+			id TEXT PRIMARY KEY,
+			video_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (video_id, user_id)
 		);
 		`
 	}

@@ -11,6 +11,7 @@ import '../video_detail/video_detail_screen.dart';
 import '../earnings/earnings_screen.dart';
 import '../../widgets/auth_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
+import '../../widgets/user_avatar.dart';
 
 class StudioScreen extends StatefulWidget {
   const StudioScreen({super.key});
@@ -1150,10 +1151,12 @@ class _StudioScreenState extends State<StudioScreen> {
               Stack(
                 alignment: Alignment.bottomRight,
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
+                    imageUrl: studio.channelLogo,
+                    name: studio.channelName,
                     radius: 32,
-                    backgroundColor: AppColors.secondaryBadgeBg,
-                    backgroundImage: NetworkImage(studio.channelLogo),
+                    borderColor: AppColors.surfaceBorder,
+                    borderWidth: 1.5,
                   ),
                   Container(
                     padding: const EdgeInsets.all(4),

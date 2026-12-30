@@ -84,6 +84,8 @@ type Video struct {
 	ID              string        `json:"id"`
 	UserID          string        `json:"user_id"`
 	CreatorName     string        `json:"creator_name"`
+	ChannelName     string        `json:"channel_name,omitempty"`
+	ChannelLogo     string        `json:"channel_logo,omitempty"`
 	CreatorTier     CreatorTier   `json:"creator_tier"`
 	Title           string        `json:"title"`
 	Description     string        `json:"description"`
@@ -100,6 +102,7 @@ type Video struct {
 	RejectReason    string        `json:"reject_reason,omitempty"`
 	ViewsCount      int64         `json:"views_count"`
 	LikesCount      int64         `json:"likes_count"`
+	IsLiked         bool          `json:"is_liked"`
 	SharesCount     int64         `json:"shares_count"`
 	CommentsCount   int64         `json:"comments_count"`
 	TotalWatchMins  float64       `json:"total_watch_mins"`
@@ -109,12 +112,13 @@ type Video struct {
 }
 
 type VideoComment struct {
-	ID        string    `json:"id"`
-	VideoID   string    `json:"video_id"`
-	UserID    string    `json:"user_id"`
-	UserName  string    `json:"user_name"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         string    `json:"id"`
+	VideoID    string    `json:"video_id"`
+	UserID     string    `json:"user_id"`
+	UserName   string    `json:"user_name"`
+	UserAvatar string    `json:"user_avatar,omitempty"`
+	Content    string    `json:"content"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type WalletTransaction struct {

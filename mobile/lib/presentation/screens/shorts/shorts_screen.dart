@@ -11,6 +11,7 @@ import '../../../data/services/library_service.dart';
 import '../../widgets/comments_sheet.dart';
 import '../../widgets/auth_required_dialog.dart';
 import '../../widgets/report_block_sheet.dart';
+import '../../widgets/user_avatar.dart';
 
 class ShortsScreen extends StatefulWidget {
   final bool isActive;
@@ -120,9 +121,9 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
 
   Future<void> _loadShorts() async {
     setState(() => _isLoading = true);
-    final shorts = await _api.fetchShorts();
-    Set<String> subIds = {};
     final auth = AuthService.instance;
+    final shorts = await _api.fetchShorts(token: auth.token);
+    Set<String> subIds = {};
     if (auth.isLoggedIn && auth.token != null) {
       final subs = await _api.fetchSubscriptions(auth.token!);
       subIds = subs['creator_ids'] as Set<String>? ?? <String>{};
@@ -134,7 +135,9 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
         .map((v) => v.copyWith(
               isSubscribed: subIds.contains(v.creatorId),
               isSaved: LibraryService.instance.isSaved(v.id),
-              isLiked: LibraryService.instance.isLiked(v.id),
+              isLiked: auth.isLoggedIn
+                  ? v.isLiked
+                  : LibraryService.instance.isLiked(v.id),
             ))
         .toList();
     if (mounted) {
@@ -445,19 +448,46 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
       if (!loggedIn) return;
     }
 
-    final newLiked = !video.isLiked;
+    final prevLiked = video.isLiked;
+    final prevCount = video.likesCount;
+    final newLiked = !prevLiked;
     setState(() {
       _shorts[index] = video.copyWith(
         isLiked: newLiked,
-        likesCount: newLiked ? video.likesCount + 1 : (video.likesCount > 0 ? video.likesCount - 1 : 0),
+        likesCount: newLiked ? prevCount + 1 : (prevCount > 0 ? prevCount - 1 : 0),
       );
     });
 
-    await _api.toggleLike(
+    final res = await _api.toggleLike(
       video.id,
       unlike: !newLiked,
       token: auth.token,
     );
+
+    if (!mounted) return;
+    if (res != null) {
+      final serverLiked = res['liked'] == true;
+      final serverCount = (res['likes_count'] as num?)?.toInt() ?? _shorts[index].likesCount;
+      setState(() {
+        _shorts[index] = _shorts[index].copyWith(
+          isLiked: serverLiked,
+          likesCount: serverCount,
+        );
+      });
+      if (LibraryService.instance.isLiked(video.id) != serverLiked) {
+        await LibraryService.instance.toggleLike(_shorts[index]);
+      }
+    } else {
+      setState(() {
+        _shorts[index] = _shorts[index].copyWith(
+          isLiked: prevLiked,
+          likesCount: prevCount,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not update like. Please try again.')),
+      );
+    }
   }
 
   Future<void> _handleSubscribeAction(VideoModel video, int index) async {
@@ -896,13 +926,29 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                       // Share Action
                       _buildFloatingAction(
                         icon: Icons.share_rounded,
-                        label: 'Share',
-                        onTap: () {
-                          _api.shareVideo(video.id);
-                          InviteShareService.shareVideo(
-                            video.title,
+                        label: video.sharesCount > 0 ? '${video.sharesCount}' : 'Share',
+                        onTap: () async {
+                          final shareFuture = _api.shareVideo(video.id, token: AuthService.instance.token);
+                          final ok = await InviteShareService.shareVideo(
+                            videoId: video.id,
+                            title: video.title,
                             creatorName: video.creatorName,
+                            thumbnailUrl: video.thumbnailUrl,
                           );
+                          final res = await shareFuture;
+                          if (!mounted) return;
+                          if (res != null && res['shares_count'] != null && index < _shorts.length) {
+                            setState(() {
+                              _shorts[index] = _shorts[index].copyWith(
+                                sharesCount: (res['shares_count'] as num).toInt(),
+                              );
+                            });
+                          }
+                          if (!ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Could not open share sheet. Please try again.')),
+                            );
+                          }
                         },
                       ),
                       const SizedBox(height: 18),
@@ -918,6 +964,7 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                           setState(() {
                             _shorts[index] = video.copyWith(isSaved: savedNow);
                           });
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
@@ -986,10 +1033,12 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
                         // Creator Handle & Subscribe Button
                         Row(
                           children: [
-                            CircleAvatar(
+                            UserAvatar(
+                              imageUrl: video.creatorAvatar,
+                              name: video.creatorName,
                               radius: 17,
-                              backgroundColor: AppColors.secondaryBadge,
-                              backgroundImage: NetworkImage(video.creatorAvatar),
+                              borderColor: Colors.white.withValues(alpha: 0.7),
+                              borderWidth: 1,
                             ),
                             const SizedBox(width: 10),
                             Text(

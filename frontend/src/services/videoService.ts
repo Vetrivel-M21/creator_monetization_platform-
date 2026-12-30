@@ -1,6 +1,7 @@
-import { request } from './api';
+import { API_BASE, getAuthHeaders, request } from './api';
 import type { Video, ReelComment } from '../types';
 import { formatDuration } from '../utils/formatters';
+import { toAbsoluteMediaUrl } from '../utils/thumbnail';
 
 const FALLBACK_VIDEOS: Video[] = [];
 
@@ -32,12 +33,17 @@ function normalizeVideo(v: any): Video {
     thumbnailUrl: v.thumbnail_url || v.thumbnailUrl,
     creator_name: v.creator_name || v.creatorName || 'Aura Creator',
     creatorName: v.creator_name || v.creatorName || 'Aura Creator',
+    channel_name: v.channel_name || v.channelName || '',
+    channel_logo: toAbsoluteMediaUrl(v.channel_logo || v.channelLogo || ''),
     creatorHandle: v.creatorHandle || v.creator_name?.toLowerCase().replace(/\s+/g, '_') || 'creator',
-    creatorAvatar: v.creatorAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${v.creator_name || v.id}`,
+    creatorAvatar:
+      toAbsoluteMediaUrl(v.channel_logo || v.channelLogo || v.creatorAvatar || '') ||
+      `https://api.dicebear.com/7.x/bottts/svg?seed=${v.creator_name || v.id}`,
     views: v.views_count ?? v.views ?? 0,
     views_count: v.views_count ?? v.views ?? 0,
     likes: v.likes_count ?? v.likes ?? 0,
     likes_count: v.likes_count ?? v.likes ?? 0,
+    is_liked: Boolean(v.is_liked),
     shares_count: v.shares_count ?? 0,
     commentsCount: v.comments_count ?? v.commentsCount ?? 0,
     comments_count: v.comments_count ?? v.commentsCount ?? 0,
@@ -58,6 +64,18 @@ export const videoService = {
       return FALLBACK_VIDEOS;
     } catch {
       return FALLBACK_VIDEOS;
+    }
+  },
+
+  getVideoById: async (videoId: string): Promise<Video | null> => {
+    try {
+      const data = await request<any[]>(`/videos?id=${encodeURIComponent(videoId)}`);
+      if (Array.isArray(data) && data.length > 0) {
+        return normalizeVideo(data[0]);
+      }
+      return null;
+    } catch {
+      return null;
     }
   },
 
@@ -89,6 +107,48 @@ export const videoService = {
     };
   },
 
+  uploadVideoFileWithProgress: (
+    formData: FormData,
+    onProgress?: (progress: { percent: number; loaded: number; total: number }) => void,
+    onXhr?: (xhr: XMLHttpRequest) => void
+  ): Promise<{ message: string; video: Video }> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      if (onXhr) onXhr(xhr);
+      xhr.open('POST', `${API_BASE}/videos/upload`, true);
+      const authHeaders = getAuthHeaders();
+      Object.entries(authHeaders).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) {
+          const percent = Math.min(99, Math.round((event.loaded / event.total) * 100));
+          onProgress({ percent, loaded: event.loaded, total: event.total });
+        }
+      };
+
+      xhr.onload = () => {
+        let data: any = null;
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {}
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          if (onProgress) onProgress({ percent: 100, loaded: 1, total: 1 });
+          resolve({
+            message: data?.message || 'Video uploaded successfully',
+            video: normalizeVideo(data?.video || {}),
+          });
+        } else {
+          reject(new Error(data?.error || `Upload failed (${xhr.status})`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error during upload. Please check your connection.'));
+      xhr.onabort = () => reject(new Error('UPLOAD_ABORTED'));
+      xhr.send(formData);
+    });
+  },
+
   uploadVideo: async (payload: {
     title: string;
     description: string;
@@ -115,13 +175,13 @@ export const videoService = {
   },
 
   likeVideo: (videoId: string, unlike = false) =>
-    request<{ status: string }>(`/videos/${videoId}/like`, {
+    request<{ status: string; video_id?: string; liked: boolean; likes_count: number }>(`/videos/${videoId}/like`, {
       method: 'POST',
       body: JSON.stringify({ unlike })
     }),
 
   shareVideo: (videoId: string) =>
-    request<{ status: string }>(`/videos/${videoId}/share`, {
+    request<{ status: string; video_id?: string; shares_count: number }>(`/videos/${videoId}/share`, {
       method: 'POST'
     }),
 

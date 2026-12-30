@@ -157,11 +157,11 @@ func main() {
 		r.With(middleware.RequireAuth).Post("/reports", handlers.SubmitContentReport)
 
 		// Public Videos & Feed
-		r.Get("/videos", handlers.ListVideos)
+		r.With(middleware.OptionalAuth).Get("/videos", handlers.ListVideos)
 		r.With(middleware.OptionalAuth).Get("/videos/{id}/playback", playback.GetPlaybackTicket)
 		r.With(middleware.RequireAuth).Post("/videos", handlers.CreateVideo)
 		r.With(middleware.RequireAuth, rl.Limit("upload", 15, time.Hour)).Post("/videos/upload", handlers.UploadVideo)
-		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/like", handlers.LikeVideo)
+		r.With(middleware.RequireAuth, rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/like", handlers.LikeVideo)
 		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/share", handlers.ShareVideo)
 		r.With(rl.Limit("engage", 60, time.Minute)).Post("/videos/{id}/view", handlers.ViewVideo)
 		r.Get("/videos/{id}/comments", handlers.ListComments)

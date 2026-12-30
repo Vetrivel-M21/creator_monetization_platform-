@@ -223,6 +223,7 @@ export interface Video {
   views?: number;
   likes_count?: number;
   likes?: number;
+  is_liked?: boolean;
   shares_count?: number;
   comments_count?: number;
   commentsCount?: number;
