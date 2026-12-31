@@ -2,7 +2,7 @@ package push
 
 import (
 	"encoding/json"
-	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -25,7 +25,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Route("/push", func(r chi.Router) {
 		// Device token registration (Authenticated or Guest Device)
 		r.With(middleware.OptionalAuth).Post("/devices", h.RegisterDevice)
-		r.Delete("/devices", h.UnregisterDevice)
+		r.With(middleware.RequireAuth).Delete("/devices", h.UnregisterDevice)
 
 		// Channel alerts subscriptions (Protected)
 		r.With(middleware.RequireAuth).Put("/channels/{id}/subscription", h.UpdateSubscription)
@@ -57,7 +57,8 @@ func (h *Handler) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.UpsertDevice(r.Context(), userID, req.Token, platform); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to register device: %v"}`, err), http.StatusInternalServerError)
+		log.Printf("[Push] Failed to register device: %v", err)
+		http.Error(w, `{"error":"failed to register device"}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -67,16 +68,21 @@ func (h *Handler) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) UnregisterDevice(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	claims := middleware.GetUserFromContext(r)
+	if claims == nil || claims.UserID == "" {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
 
 	var req DeviceReq
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	token := strings.TrimSpace(req.Token)
 	if token == "" {
-		token = r.URL.Query().Get("token")
+		token = strings.TrimSpace(r.URL.Query().Get("token"))
 	}
 
 	if token != "" {
-		_ = h.repo.DeleteDevice(r.Context(), token)
+		_ = h.repo.DeleteUserDevice(r.Context(), claims.UserID, token)
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -103,7 +109,8 @@ func (h *Handler) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
 	if err := h.repo.Subscribe(r.Context(), claims.UserID, channelID, req.Muted); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to update subscription: %v"}`, err), http.StatusInternalServerError)
+		log.Printf("[Push] Failed to update subscription: %v", err)
+		http.Error(w, `{"error":"failed to update subscription"}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -188,7 +195,8 @@ func (h *Handler) AdminGetHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	jobs, err := h.repo.GetRecentJobs(r.Context(), 50)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to fetch jobs history: %v"}`, err), http.StatusInternalServerError)
+		log.Printf("[Push] Failed to fetch jobs history: %v", err)
+		http.Error(w, `{"error":"failed to fetch jobs history"}`, http.StatusInternalServerError)
 		return
 	}
 

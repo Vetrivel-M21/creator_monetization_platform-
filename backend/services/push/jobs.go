@@ -157,8 +157,13 @@ func (s *Service) sendBatch(ctx context.Context, tokens []string, p Payload) (in
 		}
 		failed++
 		if messaging.IsUnregistered(r.Error) {
-			log.Printf("[Push] Pruning expired/unregistered token: %s", tokens[i][:15]+"...")
-			_ = s.repo.DeleteDevice(ctx, tokens[i])
+			tok := tokens[i]
+			preview := tok
+			if len(preview) > 15 {
+				preview = preview[:15]
+			}
+			log.Printf("[Push] Pruning expired/unregistered token: %s...", preview)
+			_ = s.repo.DeleteDevice(ctx, tok)
 		}
 	}
 

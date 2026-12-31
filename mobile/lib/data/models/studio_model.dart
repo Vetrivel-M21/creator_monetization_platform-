@@ -133,7 +133,7 @@ class CreatorStudioModel {
   String get creatorMobile => mobile;
   String get creatorEmail => email;
   int get completedVideoCount => totalApprovedVideos;
-  int get requiredVideoCount => 10;
+  int get requiredVideoCount => 50;
   double get tierRewardAmount => 2500.0;
   List<DurationQuotaItem> get quotas => buckets;
   bool get quotaMet => buckets.isNotEmpty && buckets.every((b) => b.isCompleted);

@@ -22,7 +22,7 @@ func GetUserSupportThread(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var thread models.SupportThread
-	var lastMsgAt, createdAt, updatedAt time.Time
+	var lastMsgRaw, createdRaw, updatedRaw interface{}
 
 	err := database.DB.QueryRowContext(r.Context(), `
 		SELECT id, user_id, user_name, user_email, subject, status, 
@@ -35,14 +35,14 @@ func GetUserSupportThread(w http.ResponseWriter, r *http.Request) {
 	`, claims.UserID).Scan(
 		&thread.ID, &thread.UserID, &thread.UserName, &thread.UserEmail,
 		&thread.Subject, &thread.Status, &thread.UnreadAdminCount, &thread.UnreadUserCount,
-		&thread.LastMessage, &lastMsgAt, &createdAt, &updatedAt,
+		&thread.LastMessage, &lastMsgRaw, &createdRaw, &updatedRaw,
 	)
 
 	now := time.Now()
 	if err != nil {
 		// Create initial thread
 		var u models.User
-		_ = database.DB.QueryRowContext(r.Context(), "SELECT name, email FROM users WHERE id = ?", claims.UserID).Scan(&u.Name, &u.Email)
+		_ = database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = ?", claims.UserID).Scan(&u.Name, &u.Email)
 		if u.Name == "" {
 			u.Name = "Creator"
 		}
@@ -70,9 +70,9 @@ func GetUserSupportThread(w http.ResponseWriter, r *http.Request) {
 			VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)
 		`, thread.ID, thread.UserID, thread.UserName, thread.UserEmail, thread.Subject, thread.Status, thread.LastMessage, now, now, now)
 	} else {
-		thread.LastMessageAt = lastMsgAt
-		thread.CreatedAt = createdAt
-		thread.UpdatedAt = updatedAt
+		thread.LastMessageAt = parseDBTime(lastMsgRaw)
+		thread.CreatedAt = parseDBTime(createdRaw)
+		thread.UpdatedAt = parseDBTime(updatedRaw)
 
 		// Mark user messages as read
 		_, _ = database.DB.ExecContext(r.Context(), "UPDATE support_threads SET unread_user_count = 0 WHERE id = ?", thread.ID)
@@ -91,7 +91,9 @@ func GetUserSupportThread(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var m models.SupportMessage
-			if sErr := rows.Scan(&m.ID, &m.ThreadID, &m.SenderID, &m.SenderName, &m.SenderRole, &m.Message, &m.CreatedAt); sErr == nil {
+			var msgCreatedRaw interface{}
+			if sErr := rows.Scan(&m.ID, &m.ThreadID, &m.SenderID, &m.SenderName, &m.SenderRole, &m.Message, &msgCreatedRaw); sErr == nil {
+				m.CreatedAt = parseDBTime(msgCreatedRaw)
 				messages = append(messages, m)
 			}
 		}
@@ -195,11 +197,15 @@ func AdminListSupportThreads(w http.ResponseWriter, r *http.Request) {
 	var threads []models.SupportThread
 	for rows.Next() {
 		var t models.SupportThread
+		var lastMsgRaw, createdRaw, updatedRaw interface{}
 		if sErr := rows.Scan(
 			&t.ID, &t.UserID, &t.UserName, &t.UserEmail, &t.Subject, &t.Status,
 			&t.UnreadAdminCount, &t.UnreadUserCount, &t.LastMessage,
-			&t.LastMessageAt, &t.CreatedAt, &t.UpdatedAt,
+			&lastMsgRaw, &createdRaw, &updatedRaw,
 		); sErr == nil {
+			t.LastMessageAt = parseDBTime(lastMsgRaw)
+			t.CreatedAt = parseDBTime(createdRaw)
+			t.UpdatedAt = parseDBTime(updatedRaw)
 			threads = append(threads, t)
 		}
 	}
@@ -232,7 +238,9 @@ func AdminGetSupportThreadMessages(w http.ResponseWriter, r *http.Request) {
 	var messages []models.SupportMessage
 	for rows.Next() {
 		var m models.SupportMessage
-		if sErr := rows.Scan(&m.ID, &m.ThreadID, &m.SenderID, &m.SenderName, &m.SenderRole, &m.Message, &m.CreatedAt); sErr == nil {
+		var msgCreatedRaw interface{}
+		if sErr := rows.Scan(&m.ID, &m.ThreadID, &m.SenderID, &m.SenderName, &m.SenderRole, &m.Message, &msgCreatedRaw); sErr == nil {
+			m.CreatedAt = parseDBTime(msgCreatedRaw)
 			messages = append(messages, m)
 		}
 	}

@@ -245,18 +245,30 @@ func TestApplyCORS(t *testing.T) {
 		t.Fatalf("expected credentials true, got %s", credHeader)
 	}
 
-	// 2. Without Origin header: must be wildcard without credentials
+	// 2. Disallowed Origin header: must NOT echo origin or allow credentials
+	reqEvil := httptest.NewRequest("GET", "/api/playback/vid-test/master.m3u8", nil)
+	reqEvil.Header.Set("Origin", "https://evil.example")
+	wEvil := httptest.NewRecorder()
+	applyCORS(wEvil, reqEvil)
+	if wEvil.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("disallowed origin must not receive Access-Control-Allow-Origin, got %s", wEvil.Header().Get("Access-Control-Allow-Origin"))
+	}
+	if wEvil.Header().Get("Access-Control-Allow-Credentials") == "true" {
+		t.Fatalf("disallowed origin must not receive Access-Control-Allow-Credentials")
+	}
+
+	// 3. Without Origin header: no CORS allow-origin or credentials header emitted
 	reqNoOrigin := httptest.NewRequest("GET", "/api/playback/vid-test/master.m3u8", nil)
 	w2 := httptest.NewRecorder()
 	applyCORS(w2, reqNoOrigin)
 
 	originHeader2 := w2.Header().Get("Access-Control-Allow-Origin")
 	credHeader2 := w2.Header().Get("Access-Control-Allow-Credentials")
-	if originHeader2 != "*" {
-		t.Fatalf("expected wildcard *, got %s", originHeader2)
+	if originHeader2 != "" {
+		t.Fatalf("expected empty Access-Control-Allow-Origin without Origin header, got %s", originHeader2)
 	}
 	if credHeader2 == "true" {
-		t.Fatalf("Access-Control-Allow-Credentials must not be true when origin is wildcard *")
+		t.Fatalf("Access-Control-Allow-Credentials must not be true without Origin header")
 	}
 }
 

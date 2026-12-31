@@ -377,7 +377,8 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
         return;
       }
-      if (rejectTargetVideo || isBulkRejectOpen) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (rejectTargetVideo || isBulkRejectOpen || isBulkProcessing) return;
 
       const key = e.key.toLowerCase();
       if (key === '[' || key === ']') {

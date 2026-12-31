@@ -58,8 +58,12 @@ func generateNumericOTP() string {
 // OTP & Auth Store
 // ─────────────────────────────────────────────────────────────────────────────
 
+const maxOTPAttempts = 5
+
 type OTPRecord struct {
 	Code      string
+	Purpose   string
+	Attempts  int
 	ExpiresAt time.Time
 	Verified  bool
 }
@@ -71,31 +75,70 @@ var (
 	passwordResetStore = make(map[string]OTPRecord)
 )
 
+func pruneExpiredOTPs(store map[string]OTPRecord, now time.Time) {
+	for k, v := range store {
+		if now.After(v.ExpiresAt) {
+			delete(store, k)
+		}
+	}
+}
+
+func verifyOTPCode(store map[string]OTPRecord, mu *sync.RWMutex, email, purpose, code string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	now := time.Now()
+	pruneExpiredOTPs(store, now)
+	rec, ok := store[email]
+	if !ok || now.After(rec.ExpiresAt) || rec.Purpose != purpose {
+		return false
+	}
+	if rec.Code != code {
+		rec.Attempts++
+		if rec.Attempts >= maxOTPAttempts {
+			delete(store, email)
+		} else {
+			store[email] = rec
+		}
+		return false
+	}
+	delete(store, email)
+	return true
+}
+
 func SendEmailOTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Email string `json:"email"`
+		Email   string `json:"email"`
+		Purpose string `json:"purpose"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
-		http.Error(w, `{"error":"a valid email address is required"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "a valid email address is required")
 		return
+	}
+	purpose := strings.ToLower(strings.TrimSpace(req.Purpose))
+	if purpose != "delete_account" {
+		purpose = "login"
 	}
 
 	code := generateNumericOTP()
+	now := time.Now()
 	otpMutex.Lock()
+	pruneExpiredOTPs(otpStore, now)
 	otpStore[email] = OTPRecord{
 		Code:      code,
-		ExpiresAt: time.Now().Add(10 * time.Minute),
+		Purpose:   purpose,
+		Attempts:  0,
+		ExpiresAt: now.Add(15 * time.Minute),
 		Verified:  false,
 	}
 	otpMutex.Unlock()
 
 	// Never log OTP verification codes.
-	logger.LogAction("system", "otp_dispatched", email, "Verification code dispatched")
+	logger.LogAction("system", "otp_dispatched", email, "Verification code dispatched ("+purpose+")")
 
 	// Dispatch email asynchronously via Bird API
 	go func(targetEmail, targetCode string) {
@@ -116,12 +159,12 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
-		http.Error(w, `{"error":"a valid email address is required"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "a valid email address is required")
 		return
 	}
 
@@ -131,10 +174,14 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	`, email).Scan(&userID)
 	if err == nil && userID != "" {
 		code := generateNumericOTP()
+		now := time.Now()
 		passwordResetMutex.Lock()
+		pruneExpiredOTPs(passwordResetStore, now)
 		passwordResetStore[email] = OTPRecord{
 			Code:      code,
-			ExpiresAt: time.Now().Add(15 * time.Minute),
+			Purpose:   "reset_password",
+			Attempts:  0,
+			ExpiresAt: now.Add(15 * time.Minute),
 			Verified:  false,
 		}
 		passwordResetMutex.Unlock()
@@ -161,35 +208,32 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	code := strings.TrimSpace(req.Code)
 	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
-		http.Error(w, `{"error":"a valid email address is required"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "a valid email address is required")
 		return
 	}
 	if len(code) != 6 {
-		http.Error(w, `{"error":"6-digit reset code is required"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "6-digit reset code is required")
 		return
 	}
 	if len(req.NewPassword) < 6 {
-		http.Error(w, `{"error":"password must be at least 6 characters"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "password must be at least 6 characters")
 		return
 	}
 
-	passwordResetMutex.RLock()
-	rec, ok := passwordResetStore[email]
-	passwordResetMutex.RUnlock()
-	if !ok || time.Now().After(rec.ExpiresAt) || rec.Code != code {
-		http.Error(w, `{"error":"invalid or expired reset code"}`, http.StatusUnauthorized)
+	if !verifyOTPCode(passwordResetStore, &passwordResetMutex, email, "reset_password", code) {
+		jsonError(w, http.StatusUnauthorized, "invalid or expired reset code")
 		return
 	}
 
 	hashed, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		http.Error(w, `{"error":"failed to update password"}`, http.StatusInternalServerError)
+		jsonError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
 
@@ -197,17 +241,13 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 		UPDATE users SET password_hash = ?, updated_at = ? WHERE LOWER(TRIM(email)) = ?
 	`, string(hashed), time.Now(), email)
 	if err != nil {
-		http.Error(w, `{"error":"failed to update password"}`, http.StatusInternalServerError)
+		jsonError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
 	if rows, _ := res.RowsAffected(); rows == 0 {
-		http.Error(w, `{"error":"account not found"}`, http.StatusNotFound)
+		jsonError(w, http.StatusNotFound, "account not found")
 		return
 	}
-
-	passwordResetMutex.Lock()
-	delete(passwordResetStore, email)
-	passwordResetMutex.Unlock()
 
 	logger.LogAction("system", "password_reset_success", email, "Password updated via email reset code")
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
@@ -303,16 +343,10 @@ func VerifyEmailOTP(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	otp := strings.TrimSpace(req.OTP)
 
-	otpMutex.Lock()
-	record, exists := otpStore[email]
-	isValidOTP := exists && !time.Now().After(record.ExpiresAt) && record.Code == otp
-	if !isValidOTP {
-		otpMutex.Unlock()
+	if !verifyOTPCode(otpStore, &otpMutex, email, "login", otp) {
 		jsonError(w, http.StatusBadRequest, "invalid or expired OTP verification code")
 		return
 	}
-	delete(otpStore, email)
-	otpMutex.Unlock()
 
 	// 1. Explicitly check whether this user already exists in users table
 	var userCount int
@@ -335,7 +369,7 @@ func VerifyEmailOTP(w http.ResponseWriter, r *http.Request) {
 	var createdAtRaw, updatedAtRaw interface{}
 
 	err := database.DB.QueryRowContext(r.Context(), `
-		SELECT id, email, COALESCE(mobile, ''), COALESCE(age, 0), name, 
+		SELECT id, COALESCE(email, ''), COALESCE(mobile, ''), COALESCE(age, 0), name, 
 		       COALESCE(channel_name, ''), COALESCE(channel_logo, ''), COALESCE(channel_description, ''),
 		       role, tier, is_active, COALESCE(account_status, 'active'), COALESCE(suspension_reason, ''),
 		       COALESCE(rejection_reason, ''), wallet_amount, 
@@ -381,8 +415,24 @@ func VerifyEmailOTP(w http.ResponseWriter, r *http.Request) {
 		u.DiamondRewardPaidAt = &t
 	}
 
+	if u.AccountStatus == "suspended" {
+		reason := u.SuspensionReason
+		if reason == "" {
+			reason = "Your account has been temporarily suspended by administrator."
+		}
+		jsonResponse(w, http.StatusForbidden, map[string]interface{}{"error": "account_suspended", "message": reason})
+		return
+	}
+	if u.AccountStatus == "rejected" {
+		reason := u.RejectionReason
+		if reason == "" {
+			reason = "Your creator application was not approved."
+		}
+		jsonResponse(w, http.StatusForbidden, map[string]interface{}{"error": "account_rejected", "message": reason})
+		return
+	}
 	if !u.IsActive {
-		http.Error(w, `{"error":"this account has been deactivated"}`, http.StatusForbidden)
+		jsonError(w, http.StatusForbidden, "this account has been deactivated")
 		return
 	}
 	token, _ := middleware.GenerateToken(&u)
@@ -427,7 +477,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	var createdAtRaw, updatedAtRaw interface{}
 
 	err := database.DB.QueryRowContext(r.Context(), `
-		SELECT id, email, COALESCE(mobile, ''), COALESCE(age, 0), password_hash, name, 
+		SELECT id, COALESCE(email, ''), COALESCE(mobile, ''), COALESCE(age, 0), password_hash, name, 
 		       COALESCE(channel_name, ''), COALESCE(channel_logo, ''), COALESCE(channel_description, ''),
 		       role, tier, is_active, COALESCE(account_status, 'active'), COALESCE(suspension_reason, ''),
 		       COALESCE(rejection_reason, ''), wallet_amount, 
@@ -484,7 +534,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 			reason = "Your account has been temporarily suspended by administrator."
 		}
 		logger.LogAction(u.ID, "login_blocked_suspended", u.ID, reason)
-		http.Error(w, fmt.Sprintf(`{"error":"account_suspended","message":"%s"}`, reason), http.StatusForbidden)
+		jsonResponse(w, http.StatusForbidden, map[string]interface{}{"error": "account_suspended", "message": reason})
 		return
 	}
 
@@ -494,7 +544,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 			reason = "Your creator application was not approved."
 		}
 		logger.LogAction(u.ID, "login_blocked_rejected", u.ID, reason)
-		http.Error(w, fmt.Sprintf(`{"error":"account_rejected","message":"%s"}`, reason), http.StatusForbidden)
+		jsonResponse(w, http.StatusForbidden, map[string]interface{}{"error": "account_rejected", "message": reason})
 		return
 	}
 
@@ -682,20 +732,28 @@ func ListVideos(w http.ResponseWriter, r *http.Request) {
 		args = append(args, videoID)
 	}
 
+	claims := middleware.GetUserFromContext(r)
+	isAdmin := claims != nil && claims.Role == models.RoleAdmin
+	isOwnerQuery := claims != nil && creatorID != "" && creatorID == claims.UserID
+
 	if creatorID != "" {
 		query += " AND v.user_id = ?"
 		args = append(args, creatorID)
+		if isAdmin || isOwnerQuery {
+			if statusFilter != "" && statusFilter != "all" {
+				query += " AND v.status = ?"
+				args = append(args, statusFilter)
+			}
+		} else {
+			query += " AND v.status = 'approved'"
+		}
+	} else if isAdmin {
 		if statusFilter != "" && statusFilter != "all" {
 			query += " AND v.status = ?"
 			args = append(args, statusFilter)
 		}
-	} else if statusFilter == "all" {
-		// No status restriction
-	} else if statusFilter != "" {
-		query += " AND v.status = ?"
-		args = append(args, statusFilter)
 	} else {
-		// Default public feed: only approved videos
+		// Guests and non-admin callers can only see approved videos publicly.
 		query += " AND v.status = 'approved'"
 	}
 
@@ -897,8 +955,13 @@ func LikeVideo(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 
 	var currentCount int64
-	if err := tx.QueryRowContext(r.Context(), "SELECT likes_count FROM videos WHERE id = ?", videoID).Scan(&currentCount); err != nil {
+	var videoStatus string
+	if err := tx.QueryRowContext(r.Context(), "SELECT likes_count, COALESCE(status, '') FROM videos WHERE id = ?", videoID).Scan(&currentCount, &videoStatus); err != nil {
 		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	if videoStatus != "approved" && claims.Role != models.RoleAdmin {
+		jsonError(w, http.StatusForbidden, "cannot like an unapproved video")
 		return
 	}
 
@@ -915,8 +978,10 @@ func LikeVideo(w http.ResponseWriter, r *http.Request) {
 		res, execErr := tx.ExecContext(r.Context(), "INSERT INTO video_likes (id, video_id, user_id, created_at) VALUES (?, ?, ?, ?)", randomID("lk"), videoID, claims.UserID, time.Now())
 		if execErr == nil {
 			if affected, _ := res.RowsAffected(); affected > 0 {
-				_, _ = tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = likes_count + 1 WHERE id = ?", videoID)
-				currentCount++
+				if _, uErr := tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = likes_count + 1 WHERE id = ?", videoID); uErr != nil {
+					jsonError(w, http.StatusInternalServerError, "failed to update likes count")
+					return
+				}
 				finalLiked = true
 			}
 		} else {
@@ -927,14 +992,16 @@ func LikeVideo(w http.ResponseWriter, r *http.Request) {
 		res, execErr := tx.ExecContext(r.Context(), "DELETE FROM video_likes WHERE video_id = ? AND user_id = ?", videoID, claims.UserID)
 		if execErr == nil {
 			if affected, _ := res.RowsAffected(); affected > 0 {
-				_, _ = tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = CASE WHEN likes_count > 0 THEN likes_count - 1 ELSE 0 END WHERE id = ?", videoID)
-				if currentCount > 0 {
-					currentCount--
+				if _, uErr := tx.ExecContext(r.Context(), "UPDATE videos SET likes_count = CASE WHEN likes_count > 0 THEN likes_count - 1 ELSE 0 END WHERE id = ?", videoID); uErr != nil {
+					jsonError(w, http.StatusInternalServerError, "failed to update likes count")
+					return
 				}
 				finalLiked = false
 			}
 		}
 	}
+
+	_ = tx.QueryRowContext(r.Context(), "SELECT likes_count FROM videos WHERE id = ?", videoID).Scan(&currentCount)
 
 	if err := tx.Commit(); err != nil {
 		jsonError(w, http.StatusInternalServerError, "failed to save like")
@@ -952,7 +1019,7 @@ func LikeVideo(w http.ResponseWriter, r *http.Request) {
 
 func ShareVideo(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
-	res, err := database.DB.ExecContext(r.Context(), "UPDATE videos SET shares_count = shares_count + 1 WHERE id = ?", videoID)
+	res, err := database.DB.ExecContext(r.Context(), "UPDATE videos SET shares_count = shares_count + 1 WHERE id = ? AND status = 'approved'", videoID)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "failed to record share")
 		return
@@ -1030,15 +1097,19 @@ func CreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var videoExists int
-	if err := database.DB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM videos WHERE id = ?", videoID).Scan(&videoExists); err != nil || videoExists == 0 {
+	var videoStatus string
+	if err := database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(status, '') FROM videos WHERE id = ?", videoID).Scan(&videoStatus); err != nil {
 		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	if videoStatus != "approved" && claims.Role != models.RoleAdmin {
+		jsonError(w, http.StatusForbidden, "cannot comment on an unapproved video")
 		return
 	}
 
 	userID := claims.UserID
-	var userName string
-	_ = database.DB.QueryRowContext(r.Context(), "SELECT name FROM users WHERE id = ?", userID).Scan(&userName)
+	var userName, userAvatar string
+	_ = database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(name, ''), COALESCE(channel_logo, '') FROM users WHERE id = ?", userID).Scan(&userName, &userAvatar)
 	if strings.TrimSpace(userName) == "" {
 		userName = strings.TrimSpace(req.UserName)
 	}
@@ -1049,25 +1120,37 @@ func CreateComment(w http.ResponseWriter, r *http.Request) {
 	commentID := randomID("cmt")
 	now := time.Now()
 
-	_, err := database.DB.ExecContext(r.Context(), `
+	tx, txErr := database.DB.BeginTx(r.Context(), nil)
+	if txErr != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to save comment")
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO video_comments (id, video_id, user_id, user_name, content, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-	`, commentID, videoID, userID, userName, content, now)
-
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, fmt.Sprintf("failed to save comment: %v", err))
+	`, commentID, videoID, userID, userName, content, now); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to save comment")
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), "UPDATE videos SET comments_count = comments_count + 1 WHERE id = ?", videoID); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to update comments count")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to commit comment")
 		return
 	}
 
-	_, _ = database.DB.ExecContext(r.Context(), "UPDATE videos SET comments_count = comments_count + 1 WHERE id = ?", videoID)
-
 	jsonResponse(w, http.StatusCreated, models.VideoComment{
-		ID:        commentID,
-		VideoID:   videoID,
-		UserID:    userID,
-		UserName:  userName,
-		Content:   content,
-		CreatedAt: now,
+		ID:         commentID,
+		VideoID:    videoID,
+		UserID:     userID,
+		UserName:   userName,
+		UserAvatar: userAvatar,
+		Content:    content,
+		CreatedAt:  now,
 	})
 }
 
@@ -1079,8 +1162,8 @@ func FetchPlatformSettings(ctx context.Context) models.PlatformSettings {
 	settings := models.PlatformSettings{
 		PayoutMode:       "fixed_per_video",
 		FixedRateSilver:  50.00,
-		FixedRateGold:    40.00,
-		FixedRateDiamond: 40.00,
+		FixedRateGold:    65.00,
+		FixedRateDiamond: 85.00,
 		Rate30m:          80.00,
 		Rate20m:          60.00,
 		Rate10m:          50.00,
@@ -1209,17 +1292,22 @@ func ViewVideo(w http.ResponseWriter, r *http.Request) {
 	watchMins := req.WatchedMins
 	if watchMins <= 0 {
 		watchMins = 1.0
+	} else if watchMins > 240.0 {
+		watchMins = 240.0
 	}
 
 	// Engagement tracking only (monetization is upload-approval based, not views)
-	_, err := database.DB.ExecContext(r.Context(), `
+	res, err := database.DB.ExecContext(r.Context(), `
 		UPDATE videos 
 		SET views_count = views_count + 1, total_watch_mins = total_watch_mins + ?
-		WHERE id = ?
+		WHERE id = ? AND status = 'approved'
 	`, watchMins, videoID)
-
 	if err != nil {
-		http.Error(w, `{"error":"video not found"}`, http.StatusNotFound)
+		jsonError(w, http.StatusInternalServerError, "failed to record view")
+		return
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		jsonError(w, http.StatusNotFound, "video not found")
 		return
 	}
 
@@ -1276,12 +1364,11 @@ func CalculateCreatorEligibility(ctx context.Context, userID string) (*models.Cr
 
 	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(total_earned), 0) FROM videos WHERE user_id = ?", userID).Scan(&totalEarned)
 
-	// Fetch approved video durations for this creator
+	// Fetch approved video durations for this creator (close cursor before follow-up SQLite writes/reads)
 	rows, err := database.DB.QueryContext(ctx, "SELECT duration_minutes FROM videos WHERE user_id = ? AND status = 'approved'", userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
 	var count30, count20, count10, count5, count2 int
 	var totalApproved int
@@ -1303,6 +1390,7 @@ func CalculateCreatorEligibility(ctx context.Context, userID string) (*models.Cr
 			}
 		}
 	}
+	rows.Close()
 
 	// Check eligibility thresholds
 	isSilver := count30 >= 10 && count20 >= 10 && count10 >= 10 && count5 >= 10 && count2 >= 10
@@ -1347,9 +1435,21 @@ func CalculateCreatorEligibility(ctx context.Context, userID string) (*models.Cr
 		statusMsg = "Monetization Locked: You must upload at least 10 approved videos in each duration category (30m, 20m, 10m, 5m, 2m) to unlock Silver monetization."
 	}
 
-	// Synchronize user tier in database if upgraded
-	if effectiveTier != currentTier {
+	// Synchronize user tier in database only on upgrade (never downgrade manually promoted tiers).
+	tierRank := func(t models.CreatorTier) int {
+		switch t {
+		case models.TierDiamond:
+			return 3
+		case models.TierGold:
+			return 2
+		default:
+			return 1
+		}
+	}
+	if tierRank(effectiveTier) > tierRank(currentTier) {
 		_, _ = database.DB.ExecContext(ctx, "UPDATE users SET tier = ? WHERE id = ?", effectiveTier, userID)
+	} else if tierRank(currentTier) > tierRank(effectiveTier) {
+		effectiveTier = currentTier
 	}
 
 	settings := FetchPlatformSettings(ctx)
@@ -1385,25 +1485,29 @@ func CalculateCreatorEligibility(ctx context.Context, userID string) (*models.Cr
 	}, nil
 }
 
-// GetCreatorEligibility HTTP handler
+// GetCreatorEligibility HTTP handler (owner or admin only)
 func GetCreatorEligibility(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetUserFromContext(r)
-	targetUserID := ""
-	if claims != nil {
-		targetUserID = claims.UserID
-	}
-	if qID := r.URL.Query().Get("user_id"); qID != "" {
-		targetUserID = qID
+	if claims == nil || claims.UserID == "" {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
 	}
 
+	targetUserID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if targetUserID == "" {
-		http.Error(w, `{"error":"user_id is required"}`, http.StatusBadRequest)
+		targetUserID = strings.TrimSpace(r.URL.Query().Get("user_id"))
+	}
+	if targetUserID == "" || targetUserID == "me" {
+		targetUserID = claims.UserID
+	}
+	if targetUserID != claims.UserID && claims.Role != models.RoleAdmin {
+		jsonError(w, http.StatusForbidden, "forbidden: cannot view another creator's eligibility")
 		return
 	}
 
 	eligibility, err := CalculateCreatorEligibility(r.Context(), targetUserID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to compute eligibility: %v"}`, err), http.StatusInternalServerError)
+		jsonError(w, http.StatusInternalServerError, "failed to compute eligibility")
 		return
 	}
 
@@ -1476,12 +1580,11 @@ func AdminListVideos(w http.ResponseWriter, r *http.Request) {
 // EvaluateAndAwardSilverReward checks if the creator has completed the required video quota
 // across all 5 duration buckets (10 videos in each bucket = 50 total).
 // If Silver quota is achieved, AND bank KYC is verified (is_verified = 1),
-// AND the reward has not been paid yet, it disburses the Silver Tier Milestone Reward (default ₹2,500.00).
+// AND the reward has not been paid yet, it atomically disburses the Silver Tier Milestone Reward.
 func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded bool, amount float64, statusMsg string, err error) {
 	// 1. Check if user already claimed silver reward
 	var alreadyPaid int
-	var currentWallet float64
-	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(silver_reward_paid, 0), wallet_amount FROM users WHERE id = ?", userID).Scan(&alreadyPaid, &currentWallet)
+	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(silver_reward_paid, 0) FROM users WHERE id = ?", userID).Scan(&alreadyPaid)
 	if err != nil {
 		return false, 0, "user not found", err
 	}
@@ -1489,12 +1592,11 @@ func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded b
 		return false, 0, "Silver tier milestone reward already disbursed", nil
 	}
 
-	// 2. Count approved videos in each of the 5 duration buckets
+	// 2. Count approved videos in each of the 5 duration buckets (close cursor before follow-up SQLite queries)
 	rows, err := database.DB.QueryContext(ctx, "SELECT duration_minutes FROM videos WHERE user_id = ? AND status = 'approved'", userID)
 	if err != nil {
 		return false, 0, "failed to query videos", err
 	}
-	defer rows.Close()
 
 	var count30, count20, count10, count5, count2 int
 	for rows.Next() {
@@ -1514,6 +1616,7 @@ func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded b
 			}
 		}
 	}
+	rows.Close()
 
 	// Threshold: 10 approved videos in each of the 5 duration buckets (total 50)
 	targetPerBucket := 10
@@ -1527,11 +1630,10 @@ func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded b
 	var kycVerified int
 	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(is_verified, 0) FROM user_kyc WHERE user_id = ?", userID).Scan(&kycVerified)
 	if kycVerified != 1 {
-		// Quota reached, but pending verified KYC
 		return false, 0, "Silver quota achieved (50/50 videos)! Reward on hold pending Bank KYC verification.", nil
 	}
 
-	// 4. Both Quota and Verified KYC conditions met! Disburse milestone reward
+	// 4. Both Quota and Verified KYC conditions met! Atomically disburse milestone reward once.
 	settings := FetchPlatformSettings(ctx)
 	rewardAmount := 2500.0
 	if settings.MilestoneSilver > 0 {
@@ -1545,11 +1647,21 @@ func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded b
 	defer tx.Rollback()
 
 	now := time.Now()
-	newBalance := currentWallet + rewardAmount
-
-	_, err = tx.ExecContext(ctx, "UPDATE users SET wallet_amount = ?, silver_reward_paid = 1, silver_reward_paid_at = ?, tier = 'silver' WHERE id = ?", newBalance, now, userID)
+	res, err := tx.ExecContext(ctx, `
+		UPDATE users
+		SET wallet_amount = wallet_amount + ?, silver_reward_paid = 1, silver_reward_paid_at = ?, tier = 'silver'
+		WHERE id = ? AND COALESCE(silver_reward_paid, 0) = 0
+	`, rewardAmount, now, userID)
 	if err != nil {
 		return false, 0, "failed to update user wallet", err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return false, 0, "Silver tier milestone reward already disbursed", nil
+	}
+
+	var newBalance float64
+	if err := tx.QueryRowContext(ctx, "SELECT wallet_amount FROM users WHERE id = ?", userID).Scan(&newBalance); err != nil {
+		return false, 0, "failed to read updated wallet balance", err
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -1569,11 +1681,10 @@ func EvaluateAndAwardSilverReward(ctx context.Context, userID string) (awarded b
 }
 
 // EvaluateAndAwardGoldReward checks if the creator has unlocked Gold Tier (25 approved videos in each of the 5 duration buckets = 125 total)
-// AND has verified Bank KYC, and disburses the Gold Tier Milestone Reward (default ₹5,000.00).
+// AND has verified Bank KYC, and atomically disburses the Gold Tier Milestone Reward (default ₹5,000.00).
 func EvaluateAndAwardGoldReward(ctx context.Context, userID string) (awarded bool, amount float64, statusMsg string, err error) {
 	var silverPaid, goldPaid int
-	var currentWallet float64
-	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(silver_reward_paid, 0), COALESCE(gold_reward_paid, 0), wallet_amount FROM users WHERE id = ?", userID).Scan(&silverPaid, &goldPaid, &currentWallet)
+	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(silver_reward_paid, 0), COALESCE(gold_reward_paid, 0) FROM users WHERE id = ?", userID).Scan(&silverPaid, &goldPaid)
 	if err != nil {
 		return false, 0, "user not found", err
 	}
@@ -1588,7 +1699,6 @@ func EvaluateAndAwardGoldReward(ctx context.Context, userID string) (awarded boo
 	if err != nil {
 		return false, 0, "failed to query videos", err
 	}
-	defer rows.Close()
 
 	var count30, count20, count10, count5, count2 int
 	for rows.Next() {
@@ -1608,6 +1718,7 @@ func EvaluateAndAwardGoldReward(ctx context.Context, userID string) (awarded boo
 			}
 		}
 	}
+	rows.Close()
 
 	targetPerBucket := 25
 	quotaCompleted := count30 >= targetPerBucket && count20 >= targetPerBucket && count10 >= targetPerBucket && count5 >= targetPerBucket && count2 >= targetPerBucket
@@ -1635,11 +1746,21 @@ func EvaluateAndAwardGoldReward(ctx context.Context, userID string) (awarded boo
 	defer tx.Rollback()
 
 	now := time.Now()
-	newBalance := currentWallet + rewardAmount
-
-	_, err = tx.ExecContext(ctx, "UPDATE users SET wallet_amount = ?, gold_reward_paid = 1, gold_reward_paid_at = ?, tier = 'gold' WHERE id = ?", newBalance, now, userID)
+	res, err := tx.ExecContext(ctx, `
+		UPDATE users
+		SET wallet_amount = wallet_amount + ?, gold_reward_paid = 1, gold_reward_paid_at = ?, tier = 'gold'
+		WHERE id = ? AND COALESCE(silver_reward_paid, 0) = 1 AND COALESCE(gold_reward_paid, 0) = 0
+	`, rewardAmount, now, userID)
 	if err != nil {
 		return false, 0, "failed to update user wallet", err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return false, 0, "Gold tier milestone reward already disbursed", nil
+	}
+
+	var newBalance float64
+	if err := tx.QueryRowContext(ctx, "SELECT wallet_amount FROM users WHERE id = ?", userID).Scan(&newBalance); err != nil {
+		return false, 0, "failed to read updated wallet balance", err
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -1659,11 +1780,10 @@ func EvaluateAndAwardGoldReward(ctx context.Context, userID string) (awarded boo
 }
 
 // EvaluateAndAwardDiamondReward checks if the creator has unlocked Diamond Tier (50 approved videos in each of the 5 duration buckets = 250 total)
-// AND has verified Bank KYC, and disburses the Diamond Tier Milestone Reward (default ₹10,000.00).
+// AND has verified Bank KYC, and atomically disburses the Diamond Tier Milestone Reward (default ₹10,000.00).
 func EvaluateAndAwardDiamondReward(ctx context.Context, userID string) (awarded bool, amount float64, statusMsg string, err error) {
 	var goldPaid, diamondPaid int
-	var currentWallet float64
-	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(gold_reward_paid, 0), COALESCE(diamond_reward_paid, 0), wallet_amount FROM users WHERE id = ?", userID).Scan(&goldPaid, &diamondPaid, &currentWallet)
+	err = database.DB.QueryRowContext(ctx, "SELECT COALESCE(gold_reward_paid, 0), COALESCE(diamond_reward_paid, 0) FROM users WHERE id = ?", userID).Scan(&goldPaid, &diamondPaid)
 	if err != nil {
 		return false, 0, "user not found", err
 	}
@@ -1678,7 +1798,6 @@ func EvaluateAndAwardDiamondReward(ctx context.Context, userID string) (awarded 
 	if err != nil {
 		return false, 0, "failed to query videos", err
 	}
-	defer rows.Close()
 
 	var count30, count20, count10, count5, count2 int
 	for rows.Next() {
@@ -1698,6 +1817,7 @@ func EvaluateAndAwardDiamondReward(ctx context.Context, userID string) (awarded 
 			}
 		}
 	}
+	rows.Close()
 
 	targetPerBucket := 50
 	quotaCompleted := count30 >= targetPerBucket && count20 >= targetPerBucket && count10 >= targetPerBucket && count5 >= targetPerBucket && count2 >= targetPerBucket
@@ -1725,11 +1845,21 @@ func EvaluateAndAwardDiamondReward(ctx context.Context, userID string) (awarded 
 	defer tx.Rollback()
 
 	now := time.Now()
-	newBalance := currentWallet + rewardAmount
-
-	_, err = tx.ExecContext(ctx, "UPDATE users SET wallet_amount = ?, diamond_reward_paid = 1, diamond_reward_paid_at = ?, tier = 'diamond' WHERE id = ?", newBalance, now, userID)
+	res, err := tx.ExecContext(ctx, `
+		UPDATE users
+		SET wallet_amount = wallet_amount + ?, diamond_reward_paid = 1, diamond_reward_paid_at = ?, tier = 'diamond'
+		WHERE id = ? AND COALESCE(gold_reward_paid, 0) = 1 AND COALESCE(diamond_reward_paid, 0) = 0
+	`, rewardAmount, now, userID)
 	if err != nil {
 		return false, 0, "failed to update user wallet", err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return false, 0, "Diamond tier milestone reward already disbursed", nil
+	}
+
+	var newBalance float64
+	if err := tx.QueryRowContext(ctx, "SELECT wallet_amount FROM users WHERE id = ?", userID).Scan(&newBalance); err != nil {
+		return false, 0, "failed to read updated wallet balance", err
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -1768,18 +1898,24 @@ func AdminVerifyVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newStatus := models.StatusApproved
-	if req.Action == "reject" {
+	var newStatus models.VideoStatus
+	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "approve":
+		newStatus = models.StatusApproved
+	case "reject":
 		newStatus = models.StatusRejected
-	} else if req.Action == "pending" || req.Action == "reset" {
+	case "pending", "reset":
 		newStatus = models.StatusPending
+	default:
+		jsonError(w, http.StatusBadRequest, "invalid action: must be approve, reject, pending, or reset")
+		return
 	}
 
 	// In the pure tier-based monetization model, individual video approvals do NOT credit per-video rewards.
-	// Payouts are awarded exclusively when reaching the Silver Milestone (50 videos) with verified KYC.
+	// Payouts are awarded exclusively when reaching tier milestones with verified KYC.
 	payoutAmount := 0.0
 
-	_, err = database.DB.ExecContext(r.Context(), "UPDATE videos SET status = ?, reject_reason = ? WHERE id = ?", newStatus, req.Reason, videoID)
+	_, err = database.DB.ExecContext(r.Context(), "UPDATE videos SET status = ?, reject_reason = ?, updated_at = ? WHERE id = ?", newStatus, req.Reason, time.Now(), videoID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1867,11 +2003,23 @@ func AdminVerifyVideo(w http.ResponseWriter, r *http.Request) {
 
 func AdminDeleteVideo(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
-	_, err := database.DB.ExecContext(r.Context(), "DELETE FROM videos WHERE id = ?", videoID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	var thumbURL string
+	if err := database.DB.QueryRowContext(r.Context(), "SELECT COALESCE(thumbnail_url, '') FROM videos WHERE id = ?", videoID).Scan(&thumbURL); err != nil {
+		jsonError(w, http.StatusNotFound, "video not found")
 		return
 	}
+	res, err := database.DB.ExecContext(r.Context(), "DELETE FROM videos WHERE id = ?", videoID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to delete video")
+		return
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		jsonError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	_, _ = database.DB.ExecContext(r.Context(), "DELETE FROM video_likes WHERE video_id = ?", videoID)
+	_, _ = database.DB.ExecContext(r.Context(), "DELETE FROM video_comments WHERE video_id = ?", videoID)
+	cleanupVideoMedia(videoID, thumbURL)
 
 	adminClaims := middleware.GetUserFromContext(r)
 	actor := "admin"
@@ -1965,13 +2113,18 @@ func AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	userID := chi.URLParam(r, "id")
 	adminClaims := middleware.GetUserFromContext(r)
 	if adminClaims != nil && adminClaims.UserID == userID {
-		http.Error(w, `{"error":"administrators cannot delete their own account"}`, http.StatusBadRequest)
+		jsonError(w, http.StatusBadRequest, "administrators cannot delete their own account")
 		return
 	}
 
-	_, err := database.DB.ExecContext(r.Context(), "DELETE FROM users WHERE id = ?", userID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	var exists int
+	if err := database.DB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM users WHERE id = ?", userID).Scan(&exists); err != nil || exists == 0 {
+		jsonError(w, http.StatusNotFound, "user not found")
+		return
+	}
+
+	if err := purgeUserRecords(r.Context(), userID); err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to delete user account")
 		return
 	}
 
@@ -2162,7 +2315,7 @@ type AdminUserAuditItem struct {
 
 func AdminListUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := database.DB.QueryContext(r.Context(), `
-		SELECT u.id, u.email, COALESCE(u.mobile, ''), u.name, COALESCE(u.age, 0), u.role, u.tier, 
+		SELECT u.id, COALESCE(u.email, ''), COALESCE(u.mobile, ''), u.name, COALESCE(u.age, 0), u.role, u.tier, 
 		       u.is_active, COALESCE(u.account_status, 'active'), COALESCE(u.suspension_reason, ''),
 		       u.suspended_at, u.approved_at, COALESCE(u.approved_by, ''), COALESCE(u.rejection_reason, ''),
 		       u.wallet_amount, COALESCE(u.channel_name, ''), COALESCE(u.channel_logo, ''), 
@@ -2286,25 +2439,30 @@ func GetProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var u models.User
-	var activeInt, rewardPaidInt int
+	var activeInt, silverPaidInt, goldPaidInt, diamondPaidInt int
 	err := database.DB.QueryRowContext(r.Context(), `
-		SELECT id, email, COALESCE(mobile, ''), name, COALESCE(age, 0), role, tier, is_active, 
+		SELECT id, COALESCE(email, ''), COALESCE(mobile, ''), name, COALESCE(age, 0), role, tier, is_active, 
+		       COALESCE(account_status, 'active'), COALESCE(suspension_reason, ''), COALESCE(rejection_reason, ''),
 		       wallet_amount, COALESCE(channel_name, ''), COALESCE(channel_logo, ''), 
 		       COALESCE(channel_description, ''), COALESCE(silver_reward_paid, 0), 
+		       COALESCE(gold_reward_paid, 0), COALESCE(diamond_reward_paid, 0),
 		       silver_reward_paid_at, created_at, updated_at
 		FROM users WHERE id = ?
 	`, claims.UserID).Scan(
 		&u.ID, &u.Email, &u.Mobile, &u.Name, &u.Age, &u.Role, &u.Tier, &activeInt,
+		&u.AccountStatus, &u.SuspensionReason, &u.RejectionReason,
 		&u.WalletAmount, &u.ChannelName, &u.ChannelLogo, &u.ChannelDescription,
-		&rewardPaidInt, &u.SilverRewardPaidAt, &u.CreatedAt, &u.UpdatedAt,
+		&silverPaidInt, &goldPaidInt, &diamondPaidInt, &u.SilverRewardPaidAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
-		http.Error(w, `{"error":"user not found"}`, http.StatusNotFound)
+		jsonError(w, http.StatusNotFound, "user not found")
 		return
 	}
 
 	u.IsActive = (activeInt == 1)
-	u.SilverRewardPaid = (rewardPaidInt == 1)
+	u.SilverRewardPaid = (silverPaidInt == 1)
+	u.GoldRewardPaid = (goldPaidInt == 1)
+	u.DiamondRewardPaid = (diamondPaidInt == 1)
 	jsonResponse(w, http.StatusOK, u)
 }
 
@@ -2349,15 +2507,19 @@ func UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	channelDesc := strings.TrimSpace(req.ChannelDescription)
 
+	var mobileVal interface{}
+	if mobile != "" {
+		mobileVal = mobile
+	}
 	now := time.Now()
 	_, err := database.DB.ExecContext(r.Context(), `
 		UPDATE users 
 		SET name = ?, age = ?, mobile = ?, channel_name = ?, channel_description = ?, updated_at = ?
 		WHERE id = ?
-	`, name, req.Age, mobile, channelName, channelDesc, now, claims.UserID)
+	`, name, req.Age, mobileVal, channelName, channelDesc, now, claims.UserID)
 
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to update profile: %v"}`, err), http.StatusInternalServerError)
+		jsonError(w, http.StatusConflict, "failed to update profile (mobile number may already be in use)")
 		return
 	}
 
@@ -2365,20 +2527,25 @@ func UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	// Return updated user
 	var u models.User
-	var activeInt, rewardPaidInt int
+	var activeInt, silverPaidInt, goldPaidInt, diamondPaidInt int
 	_ = database.DB.QueryRowContext(r.Context(), `
-		SELECT id, email, COALESCE(mobile, ''), name, COALESCE(age, 0), role, tier, is_active, 
+		SELECT id, COALESCE(email, ''), COALESCE(mobile, ''), name, COALESCE(age, 0), role, tier, is_active, 
+		       COALESCE(account_status, 'active'), COALESCE(suspension_reason, ''), COALESCE(rejection_reason, ''),
 		       wallet_amount, COALESCE(channel_name, ''), COALESCE(channel_logo, ''), 
 		       COALESCE(channel_description, ''), COALESCE(silver_reward_paid, 0), 
+		       COALESCE(gold_reward_paid, 0), COALESCE(diamond_reward_paid, 0),
 		       silver_reward_paid_at, created_at, updated_at
 		FROM users WHERE id = ?
 	`, claims.UserID).Scan(
 		&u.ID, &u.Email, &u.Mobile, &u.Name, &u.Age, &u.Role, &u.Tier, &activeInt,
+		&u.AccountStatus, &u.SuspensionReason, &u.RejectionReason,
 		&u.WalletAmount, &u.ChannelName, &u.ChannelLogo, &u.ChannelDescription,
-		&rewardPaidInt, &u.SilverRewardPaidAt, &u.CreatedAt, &u.UpdatedAt,
+		&silverPaidInt, &goldPaidInt, &diamondPaidInt, &u.SilverRewardPaidAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	u.IsActive = (activeInt == 1)
-	u.SilverRewardPaid = (rewardPaidInt == 1)
+	u.SilverRewardPaid = (silverPaidInt == 1)
+	u.GoldRewardPaid = (goldPaidInt == 1)
+	u.DiamondRewardPaid = (diamondPaidInt == 1)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"status":  "success",

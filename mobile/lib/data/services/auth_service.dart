@@ -3,8 +3,11 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/api_constants.dart';
+import '../../core/services/push_service.dart';
 import '../models/user_model.dart';
 import 'api_service.dart';
+import 'library_service.dart';
+import 'notification_store.dart';
 
 class AuthService extends ChangeNotifier {
   static final AuthService _instance = AuthService._internal();
@@ -66,8 +69,8 @@ class AuthService extends ChangeNotifier {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      _token = prefs.getString(_prefTokenKey) ?? prefs.getString('armss_auth_token');
-      final userJson = prefs.getString(_prefUserKey) ?? prefs.getString('armss_auth_user');
+      _token = prefs.getString(_prefTokenKey);
+      final userJson = prefs.getString(_prefUserKey);
       if (userJson != null && userJson.isNotEmpty) {
         _currentUser = UserModel.fromJson(jsonDecode(userJson), token: _token);
       }
@@ -297,8 +300,17 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    final oldToken = _token;
+    if (oldToken != null && oldToken.isNotEmpty) {
+      try {
+        await PushService.instance.stop(
+          (fcmToken) => _apiService.unregisterPushDevice(fcmToken, oldToken),
+        );
+      } catch (_) {}
+    }
     _token = null;
     _currentUser = null;
+    _blockedCreatorIds.clear();
     try {
       await _googleSignIn.signOut();
     } catch (_) {}
@@ -306,7 +318,12 @@ class AuthService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefTokenKey);
       await prefs.remove(_prefUserKey);
+      await prefs.remove('armss_auth_token');
+      await prefs.remove('armss_auth_user');
+      await prefs.remove(_prefBlockedKey);
     } catch (_) {}
+    await LibraryService.instance.clearAll();
+    await NotificationStore.instance.clearAll();
     notifyListeners();
   }
 

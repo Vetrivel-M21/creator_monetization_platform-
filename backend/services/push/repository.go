@@ -12,6 +12,7 @@ import (
 type Repository interface {
 	UpsertDevice(ctx context.Context, userID, token, platform string) error
 	DeleteDevice(ctx context.Context, token string) error
+	DeleteUserDevice(ctx context.Context, userID, token string) error
 	TokensByUser(ctx context.Context, userID string) ([]string, error)
 	TokensByAdmins(ctx context.Context) ([]string, error)
 	TokensByTier(ctx context.Context, tier string) ([]string, error)
@@ -36,19 +37,19 @@ func (r *sqlRepo) UpsertDevice(ctx context.Context, userID, token, platform stri
 			INSERT INTO push_device_tokens (user_id, token, platform)
 			VALUES (?, ?, ?)
 			ON DUPLICATE KEY UPDATE
-				user_id = VALUES(user_id),
+				user_id = IF(VALUES(user_id) = 'guest' AND user_id != 'guest', user_id, VALUES(user_id)),
 				platform = VALUES(platform),
 				updated_at = CURRENT_TIMESTAMP`
 		_, err := r.db.ExecContext(ctx, query, userID, token, platform)
 		return err
 	}
 
-	// SQLite dialect
+	// SQLite dialect — prevent anonymous guest registrations from overwriting a signed-in owner.
 	query := `
 		INSERT INTO push_device_tokens (user_id, token, platform)
 		VALUES (?, ?, ?)
 		ON CONFLICT(token) DO UPDATE SET
-			user_id = excluded.user_id,
+			user_id = CASE WHEN excluded.user_id = 'guest' AND push_device_tokens.user_id != 'guest' THEN push_device_tokens.user_id ELSE excluded.user_id END,
 			platform = excluded.platform,
 			updated_at = CURRENT_TIMESTAMP`
 	_, err := r.db.ExecContext(ctx, query, userID, token, platform)
@@ -57,6 +58,11 @@ func (r *sqlRepo) UpsertDevice(ctx context.Context, userID, token, platform stri
 
 func (r *sqlRepo) DeleteDevice(ctx context.Context, token string) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM push_device_tokens WHERE token = ?`, token)
+	return err
+}
+
+func (r *sqlRepo) DeleteUserDevice(ctx context.Context, userID, token string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM push_device_tokens WHERE token = ? AND user_id = ?`, token, userID)
 	return err
 }
 

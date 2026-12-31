@@ -401,14 +401,14 @@ class _StudioScreenState extends State<StudioScreen> {
                 'ID Verification',
                 studio.kycAadhaar.isNotEmpty
                     ? (studio.kycAadhaar.length >= 4 ? 'Aadhaar •••• ${studio.kycAadhaar.substring(studio.kycAadhaar.length - 4)}' : studio.kycAadhaar)
-                    : 'Aadhaar •••• 9812',
+                    : 'Not submitted yet',
               ),
-              _buildKycRow('Tax PAN', studio.kycPan.isNotEmpty ? studio.kycPan : 'ABCDE••••F'),
+              _buildKycRow('Tax PAN', studio.kycPan.isNotEmpty ? studio.kycPan : 'Not submitted yet'),
               _buildKycRow(
                 'Bank Account',
                 studio.kycBank.isNotEmpty
                     ? '${studio.kycBank} (IFSC: ${studio.kycIfsc})'
-                    : 'HDFC Bank (IFSC: HDFC0001234)',
+                    : 'Not submitted yet',
               ),
               const SizedBox(height: 18),
               if (!studio.isKycVerified) ...[
@@ -470,9 +470,9 @@ class _StudioScreenState extends State<StudioScreen> {
     final nameController = TextEditingController(text: studio.kycHolderName.isNotEmpty ? studio.kycHolderName : studio.creatorName);
     final aadhaarController = TextEditingController(text: studio.kycAadhaar);
     final panController = TextEditingController(text: studio.kycPan);
-    final bankNameController = TextEditingController(text: studio.kycBank.isNotEmpty ? studio.kycBank : 'HDFC Bank');
+    final bankNameController = TextEditingController(text: studio.kycBank);
     final accountController = TextEditingController(text: studio.kycAccount);
-    final ifscController = TextEditingController(text: studio.kycIfsc.isNotEmpty ? studio.kycIfsc : 'HDFC0001234');
+    final ifscController = TextEditingController(text: studio.kycIfsc);
 
     bool isLoading = false;
     String? errorText;
@@ -1462,29 +1462,31 @@ class _StudioScreenState extends State<StudioScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Payout and KYC Buttons
+          // Payout (milestone-gated only) and KYC Buttons
           Row(
             children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () => _showRequestPayoutDialog(context, studio),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppColors.primaryAccent,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              if (studio.payoutUnlocked && AuthService.instance.isLoggedIn) ...[
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _showRequestPayoutDialog(context, studio),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.primaryAccent,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.arrow_upward_rounded, size: 16),
+                    label: const Text(
+                      'Request Payout',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                     ),
                   ),
-                  icon: const Icon(Icons.arrow_upward_rounded, size: 16),
-                  label: const Text(
-                    'Request Payout',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _showKycDetailsDialog(context, studio),
@@ -1598,13 +1600,13 @@ class _StudioScreenState extends State<StudioScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppColors.successGreen.withValues(alpha: 0.12),
+                            color: (studio.isKycVerified ? AppColors.successGreen : AppColors.amber).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: const Text(
-                            'KYC Verified',
+                          child: Text(
+                            studio.isKycVerified ? 'KYC Verified' : 'KYC Pending',
                             style: TextStyle(
-                              color: AppColors.successGreen,
+                              color: studio.isKycVerified ? AppColors.successGreen : AppColors.amber,
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                             ),

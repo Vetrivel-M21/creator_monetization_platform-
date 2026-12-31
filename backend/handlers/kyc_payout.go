@@ -193,7 +193,7 @@ func GetKYC(w http.ResponseWriter, r *http.Request) {
 func AdminListKYC(w http.ResponseWriter, r *http.Request) {
 	statusFilter := r.URL.Query().Get("status")
 	query := `
-		SELECT k.user_id, u.name, u.email, u.mobile, u.tier, COALESCE(u.channel_name, ''),
+		SELECT k.user_id, u.name, COALESCE(u.email, ''), COALESCE(u.mobile, ''), u.tier, COALESCE(u.channel_name, ''),
 		       k.aadhaar_number, k.pan_number, k.bank_account, k.ifsc_code, k.bank_name, k.account_holder,
 		       k.is_verified, k.verified_at, COALESCE(k.rejection_reason, ''), COALESCE(k.reviewed_by, ''), k.updated_at
 		FROM user_kyc k
@@ -397,7 +397,7 @@ func AdminVerifyKYC(w http.ResponseWriter, r *http.Request) {
 func AdminListPayouts(w http.ResponseWriter, r *http.Request) {
 	statusFilter := r.URL.Query().Get("status")
 	query := `
-		SELECT p.id, p.user_id, u.name, u.email, u.mobile, COALESCE(u.channel_name, ''),
+		SELECT p.id, p.user_id, u.name, COALESCE(u.email, ''), COALESCE(u.mobile, ''), COALESCE(u.channel_name, ''),
 		       p.amount, p.status, COALESCE(p.cf_transfer_id, ''), COALESCE(p.cf_reference_id, ''),
 		       COALESCE(p.beneficiary_name, ''), COALESCE(p.bank_account, ''), COALESCE(p.ifsc, ''),
 		       COALESCE(p.utr_number, ''), COALESCE(p.failure_reason, ''), COALESCE(p.processed_by, ''),

@@ -47,9 +47,9 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
           ) : (
             comments.map((c) => (
               <div key={c.id} className="flex gap-3 items-start">
-                <div className="w-8 h-8 rounded-full bg-[#E0EDFF] border border-[#BFDBFE] flex items-center justify-center text-xs font-bold text-[#1D4ED8] shrink-0 mt-0.5">
-                  {c.userAvatar ? (
-                    <img src={c.userAvatar} alt="avatar" className="w-full h-full rounded-full object-cover" />
+                <div className="w-8 h-8 rounded-full bg-[#E0EDFF] border border-[#BFDBFE] flex items-center justify-center text-xs font-bold text-[#1D4ED8] shrink-0 mt-0.5 overflow-hidden">
+                  {(c.userAvatar || (c as any).avatar) ? (
+                    <img src={c.userAvatar || (c as any).avatar} alt="avatar" className="w-full h-full rounded-full object-cover" />
                   ) : (
                     <span>{(c.author || c.userName || 'U')[0].toUpperCase()}</span>
                   )}

@@ -134,24 +134,38 @@ func ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var c SubscribedCreator
 		if scanErr := rows.Scan(&c.ID, &c.Name, &c.ChannelName, &c.ChannelLogo, &c.Tier, &c.SubscribersCount, &c.VideosCount); scanErr == nil {
-			if c.ChannelLogo == "" {
-				c.ChannelLogo = fmt.Sprintf("https://api.dicebear.com/7.x/bottts/svg?seed=%s", c.ID)
-			}
 			creatorIDs = append(creatorIDs, c.ID)
 			creators = append(creators, c)
 		}
 	}
+	// Close outer cursor before issuing follow-up queries (prevents SQLite MaxOpenConns(1) deadlock).
+	rows.Close()
 
 	videos := []models.Video{}
 	if len(creatorIDs) > 0 {
+		likedSet := map[string]bool{}
+		if lRows, lErr := database.DB.QueryContext(r.Context(), "SELECT video_id FROM video_likes WHERE user_id = ?", claims.UserID); lErr == nil {
+			for lRows.Next() {
+				var vid string
+				if err := lRows.Scan(&vid); err == nil {
+					likedSet[vid] = true
+				}
+			}
+			lRows.Close()
+		}
+
 		vRows, vErr := database.DB.QueryContext(r.Context(), `
-			SELECT v.id, v.user_id, v.creator_name, v.creator_tier, v.title, v.description, v.category,
-			       COALESCE(v.video_type, 'landscape'), v.duration_minutes, v.video_url, COALESCE(v.hls_url, ''),
+			SELECT v.id, v.user_id, v.creator_name,
+			       COALESCE(NULLIF(u.channel_name, ''), NULLIF(u.name, ''), v.creator_name),
+			       COALESCE(u.channel_logo, ''),
+			       v.creator_tier, v.title, COALESCE(v.description, ''), v.category,
+			       COALESCE(v.video_type, 'landscape'), v.duration_minutes, COALESCE(v.video_url, ''), COALESCE(v.hls_url, ''),
 			       COALESCE(v.thumbnail_url, ''), v.status, COALESCE(v.transcode_status, 'ready'),
 			       v.views_count, v.likes_count, v.shares_count, v.comments_count,
 			       v.total_watch_mins, v.total_earned, v.created_at, v.updated_at
 			FROM videos v
 			JOIN subscriptions s ON s.creator_id = v.user_id
+			LEFT JOIN users u ON u.id = v.user_id
 			WHERE s.subscriber_id = ? AND v.status = 'approved'
 			ORDER BY v.created_at DESC
 		`, claims.UserID)
@@ -161,11 +175,13 @@ func ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 			for vRows.Next() {
 				var v models.Video
 				if scanErr := vRows.Scan(
-					&v.ID, &v.UserID, &v.CreatorName, &v.CreatorTier, &v.Title, &v.Description, &v.Category, &v.VideoType,
+					&v.ID, &v.UserID, &v.CreatorName, &v.ChannelName, &v.ChannelLogo,
+					&v.CreatorTier, &v.Title, &v.Description, &v.Category, &v.VideoType,
 					&v.DurationMinutes, &v.VideoURL, &v.HLSURL, &v.ThumbnailURL, &v.Status, &v.TranscodeStatus,
 					&v.ViewsCount, &v.LikesCount, &v.SharesCount, &v.CommentsCount, &v.TotalWatchMins,
 					&v.TotalEarned, &v.CreatedAt, &v.UpdatedAt,
 				); scanErr == nil {
+					v.IsLiked = likedSet[v.ID]
 					if v.TranscodeStatus == "ready" || v.HLSURL != "" {
 						token, _ := playback.GeneratePlaybackToken(v.ID, 4*time.Hour)
 						v.HLSURL = fmt.Sprintf("%s/api/playback/%s/master.m3u8?token=%s", baseURL, v.ID, token)

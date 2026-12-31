@@ -131,7 +131,7 @@ class _LegalScreenState extends State<LegalScreen> with SingleTickerProviderStat
         _buildSectionCard(
           title: '2. Monetization & Duration Bucket Quotas',
           body:
-              'Monetization is calculated dynamically according to duration buckets (30m, 20m, 10m, 5m, 2m) and administrator review audit.\n\nMilestone payouts (Silver ₹2,500, Gold ₹10,000, Diamond ₹25,000) are unlocked upon completing designated video quotas and clearing manual review.',
+              'Monetization is calculated dynamically according to duration buckets (30m, 20m, 10m, 5m, 2m) and administrator review audit.\n\nMilestone payouts (Silver ₹2,500 at 50 videos, Gold ₹5,000 at 125 videos, Diamond ₹10,000 at 250 videos) are unlocked upon completing designated bucket quotas and verified Bank KYC.',
         ),
         const SizedBox(height: 14),
 

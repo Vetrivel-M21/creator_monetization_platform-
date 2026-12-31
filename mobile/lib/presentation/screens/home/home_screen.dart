@@ -53,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadVideos() async {
     final list = await _api.fetchLandscapeVideos(
       category: _selectedCategory.slug == 'all' ? 'All' : _selectedCategory.slug,
+      token: AuthService.instance.token,
     );
     final filtered = list
         .where((v) =>

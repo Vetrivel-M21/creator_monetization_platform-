@@ -31,7 +31,10 @@ func TestLikesAvatarsAndSharesFlow(t *testing.T) {
 			name TEXT NOT NULL,
 			channel_name TEXT,
 			channel_logo TEXT,
-			tier TEXT DEFAULT 'silver'
+			role TEXT DEFAULT 'user',
+			tier TEXT DEFAULT 'silver',
+			is_active INTEGER DEFAULT 1,
+			account_status TEXT DEFAULT 'active'
 		);
 		CREATE TABLE videos (
 			id TEXT PRIMARY KEY,

@@ -5,6 +5,7 @@ import '../../../data/services/api_service.dart';
 import '../../../data/services/auth_service.dart';
 import '../search/search_screen.dart';
 import '../video_detail/video_detail_screen.dart';
+import '../../widgets/user_avatar.dart';
 import '../../widgets/video_card.dart';
 
 class SubscriptionsScreen extends StatefulWidget {
@@ -240,23 +241,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                                 size: 22,
                                               ),
                                             )
-                                          : Image.network(
-                                              channel['avatar'] as String,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (context, error, stackTrace) => Container(
-                                                color: AppColors.secondaryBadge,
-                                                child: Center(
-                                                  child: Text(
-                                                    (channel['name'] as String).isNotEmpty
-                                                        ? (channel['name'] as String)[0].toUpperCase()
-                                                        : 'C',
-                                                    style: const TextStyle(
-                                                      color: AppColors.primary,
-                                                      fontWeight: FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
+                                          : UserAvatar(
+                                              imageUrl: channel['avatar'] as String?,
+                                              name: (channel['name'] as String?) ?? 'C',
+                                              radius: 26,
                                             ),
                                     ),
                                   ),

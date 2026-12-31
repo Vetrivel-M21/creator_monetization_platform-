@@ -78,7 +78,7 @@ export const PublicComplianceView: React.FC<PublicComplianceViewProps> = ({
     try {
       await request('/auth/send-otp', {
         method: 'POST',
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({ email: cleanEmail, purpose: 'delete_account' }),
       });
       setOtpSent(true);
       setStatusSuccess(`A 6-digit verification code has been sent to ${cleanEmail}.`);

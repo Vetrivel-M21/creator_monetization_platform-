@@ -536,8 +536,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         </td>
                         <td className="py-4 px-6">
                           {isRejected ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-red-600 bg-red-50 px-3 py-1 rounded-full border border-red-200">
-                              <AlertTriangle size={12} /> Rejected (AI Content)
+                            <span
+                              title={video.reject_reason || 'Rejected during moderation review'}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-red-600 bg-red-50 px-3 py-1 rounded-full border border-red-200 max-w-[240px] truncate"
+                            >
+                              <AlertTriangle size={12} className="shrink-0" />
+                              <span className="truncate">
+                                Rejected{video.reject_reason ? `: ${video.reject_reason}` : ''}
+                              </span>
                             </span>
                           ) : isApproved ? (
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 font-mono">

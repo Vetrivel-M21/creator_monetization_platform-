@@ -133,9 +133,9 @@ export function computeMilestone(approvedCount: number, user?: AdminUserAuditIte
     return {
       label: 'Gold',
       current: count,
-      target: 100,
-      remaining: Math.max(0, 100 - count),
-      percent: Math.min(100, Math.round((count / 100) * 100)),
+      target: 125,
+      remaining: Math.max(0, 125 - count),
+      percent: Math.min(100, Math.round((count / 125) * 100)),
       rewardPaid: false,
     };
   }

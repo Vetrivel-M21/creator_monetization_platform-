@@ -506,7 +506,7 @@ func createTables(driver string) error {
 	_, _ = DB.Exec("ALTER TABLE videos ADD COLUMN transcode_status VARCHAR(32) DEFAULT 'ready'")
 	_, _ = DB.Exec("ALTER TABLE videos ADD COLUMN video_type VARCHAR(32) DEFAULT 'landscape'")
 	_, _ = DB.Exec("UPDATE videos SET video_type = 'landscape' WHERE video_type IS NULL OR video_type = ''")
-	_, _ = DB.Exec("UPDATE videos SET video_type = 'short' WHERE duration_minutes <= 2.0")
+	// NOTE: do not overwrite manually chosen landscape videos <= 2 min on every startup.
 
 	// Auto-migrate users table columns for Age, Creator Channel Details & Silver Milestone Reward Tracking
 	_, _ = DB.Exec("ALTER TABLE users ADD COLUMN age INT DEFAULT 0")
@@ -535,36 +535,80 @@ func createTables(driver string) error {
 	_, _ = DB.Exec("UPDATE users SET created_at = CURRENT_TIMESTAMP WHERE created_at LIKE '% m=%'")
 	_, _ = DB.Exec("UPDATE users SET updated_at = CURRENT_TIMESTAMP WHERE updated_at LIKE '% m=%'")
 
-	// Live Support Chat Tables
-	_, _ = DB.Exec(`
-		CREATE TABLE IF NOT EXISTS support_threads (
-			id TEXT PRIMARY KEY,
-			user_id TEXT NOT NULL,
-			user_name TEXT NOT NULL,
-			user_email TEXT NOT NULL,
-			subject TEXT NOT NULL DEFAULT 'Creator Support',
-			status TEXT NOT NULL DEFAULT 'open',
-			unread_admin_count INTEGER NOT NULL DEFAULT 0,
-			unread_user_count INTEGER NOT NULL DEFAULT 0,
-			last_message TEXT,
-			last_message_at DATETIME NOT NULL,
-			created_at DATETIME NOT NULL,
-			updated_at DATETIME NOT NULL,
-			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-		);
-	`)
-	_, _ = DB.Exec(`
-		CREATE TABLE IF NOT EXISTS support_messages (
-			id TEXT PRIMARY KEY,
-			thread_id TEXT NOT NULL,
-			sender_id TEXT NOT NULL,
-			sender_name TEXT NOT NULL,
-			sender_role TEXT NOT NULL,
-			message TEXT NOT NULL,
-			created_at DATETIME NOT NULL,
-			FOREIGN KEY(thread_id) REFERENCES support_threads(id) ON DELETE CASCADE
-		);
-	`)
+	// Live Support Chat Tables (VARCHAR(64) PRIMARY KEY for MySQL InnoDB + SQLite compatibility)
+	if driver == "mysql" {
+		_, err := DB.Exec(`
+			CREATE TABLE IF NOT EXISTS support_threads (
+				id VARCHAR(64) PRIMARY KEY,
+				user_id VARCHAR(64) NOT NULL,
+				user_name VARCHAR(255) NOT NULL,
+				user_email VARCHAR(255) NOT NULL,
+				subject VARCHAR(255) NOT NULL DEFAULT 'Creator Support',
+				status VARCHAR(32) NOT NULL DEFAULT 'open',
+				unread_admin_count INT NOT NULL DEFAULT 0,
+				unread_user_count INT NOT NULL DEFAULT 0,
+				last_message TEXT,
+				last_message_at DATETIME NOT NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				INDEX idx_support_threads_user (user_id),
+				FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+		`)
+		if err != nil {
+			log.Printf("[Database] Note on support_threads DDL: %v", err)
+		}
+		_, err = DB.Exec(`
+			CREATE TABLE IF NOT EXISTS support_messages (
+				id VARCHAR(64) PRIMARY KEY,
+				thread_id VARCHAR(64) NOT NULL,
+				sender_id VARCHAR(64) NOT NULL,
+				sender_name VARCHAR(255) NOT NULL,
+				sender_role VARCHAR(32) NOT NULL,
+				message TEXT NOT NULL,
+				created_at DATETIME NOT NULL,
+				INDEX idx_support_messages_thread (thread_id),
+				FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+		`)
+		if err != nil {
+			log.Printf("[Database] Note on support_messages DDL: %v", err)
+		}
+	} else {
+		_, _ = DB.Exec(`
+			CREATE TABLE IF NOT EXISTS support_threads (
+				id TEXT PRIMARY KEY,
+				user_id TEXT NOT NULL,
+				user_name TEXT NOT NULL,
+				user_email TEXT NOT NULL,
+				subject TEXT NOT NULL DEFAULT 'Creator Support',
+				status TEXT NOT NULL DEFAULT 'open',
+				unread_admin_count INTEGER NOT NULL DEFAULT 0,
+				unread_user_count INTEGER NOT NULL DEFAULT 0,
+				last_message TEXT,
+				last_message_at DATETIME NOT NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+			);
+		`)
+		_, _ = DB.Exec(`
+			CREATE TABLE IF NOT EXISTS support_messages (
+				id TEXT PRIMARY KEY,
+				thread_id TEXT NOT NULL,
+				sender_id TEXT NOT NULL,
+				sender_name TEXT NOT NULL,
+				sender_role TEXT NOT NULL,
+				message TEXT NOT NULL,
+				created_at DATETIME NOT NULL,
+				FOREIGN KEY(thread_id) REFERENCES support_threads(id) ON DELETE CASCADE
+			);
+		`)
+		_, _ = DB.Exec("CREATE INDEX IF NOT EXISTS idx_subscriptions_subscriber ON subscriptions(subscriber_id)")
+		_, _ = DB.Exec("CREATE INDEX IF NOT EXISTS idx_subscriptions_creator ON subscriptions(creator_id)")
+		_, _ = DB.Exec("CREATE INDEX IF NOT EXISTS idx_video_likes_user ON video_likes(user_id)")
+		_, _ = DB.Exec("CREATE INDEX IF NOT EXISTS idx_video_likes_video ON video_likes(video_id)")
+	}
 
 	// Auto-migrate user_kyc table for rejection reason, reviewer and timestamps
 	_, _ = DB.Exec("ALTER TABLE user_kyc ADD COLUMN rejection_reason TEXT")

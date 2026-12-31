@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"log"
 	"net/http"
@@ -23,7 +24,45 @@ import (
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 )
 
+// loadDotEnv loads key=value pairs from .env without overriding already-set environment variables.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if idx := strings.IndexByte(line, '='); idx > 0 {
+			key := strings.TrimSpace(line[:idx])
+			val := strings.TrimSpace(line[idx+1:])
+			val = strings.Trim(val, `"'`)
+			if key != "" && os.Getenv(key) == "" {
+				_ = os.Setenv(key, val)
+			}
+		}
+	}
+}
+
+// noDirListing wraps http.FileServer to prevent directory listing on static upload folders.
+func noDirListing(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
 func main() {
+	// 0. Load local .env if present (never overrides container/shell env vars)
+	loadDotEnv(".env")
+
 	// 1. Initialize Logger & validate security secrets
 	logger.InitLogger()
 	log.Println("[CreatorPlatform] Starting application...")
@@ -60,7 +99,6 @@ func main() {
 	// 3. Router & Global Middleware Stack
 	r := chi.NewRouter()
 	r.Use(chiMiddleware.RequestID)
-	r.Use(chiMiddleware.RealIP)
 	r.Use(chiMiddleware.Recoverer)
 	r.Use(middleware.RequestLogger)
 	r.Use(middleware.SecurityHeaders)
@@ -83,6 +121,7 @@ func main() {
 			}
 		}
 	}
+	playback.SetAllowedOrigins(allowedOrigins)
 
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -115,9 +154,9 @@ func main() {
 		})
 	})
 
-	// Static Assets (Thumbnails & Channel Logos only; raw masters & HLS go strictly through /api/playback/)
-	r.Handle("/thumbnails/*", http.StripPrefix("/thumbnails", http.FileServer(http.Dir("data/thumbnails"))))
-	r.Handle("/logos/*", http.StripPrefix("/logos", http.FileServer(http.Dir("data/logos"))))
+	// Static Assets (Thumbnails & Channel Logos only; directory listing disabled)
+	r.Handle("/thumbnails/*", http.StripPrefix("/thumbnails", noDirListing(http.FileServer(http.Dir("data/thumbnails")))))
+	r.Handle("/logos/*", http.StripPrefix("/logos", noDirListing(http.FileServer(http.Dir("data/logos")))))
 
 	// Root-level Playback Routes (for direct /playback proxy support; approved-only for guests)
 	r.With(middleware.OptionalAuth).Get("/playback/{id}/master.m3u8", playback.ServeMasterPlaylist)
@@ -127,9 +166,16 @@ func main() {
 
 	// 4. API Routes
 	r.Route("/api", func(r chi.Router) {
-		// Public Health Endpoint
+		// Public Health Endpoint (with live DB ping)
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := db.PingContext(ctx); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"unhealthy","database":"` + database.DriverName + `","version":"2.0.0"}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"status":"healthy","database":"` + database.DriverName + `","version":"2.0.0"}`))
 		})
 
@@ -179,9 +225,9 @@ func main() {
 		r.With(middleware.RequireAuth).Get("/wallet/{id}", handlers.GetWallet)
 		r.With(middleware.RequireAuth, rl.Limit("withdraw", 10, time.Hour)).Post("/wallet/withdraw", handlers.RequestWithdrawal)
 
-		// Creator Monetization Eligibility & Quotas
+		// Creator Monetization Eligibility & Quotas (Protected)
 		r.With(middleware.RequireAuth).Get("/creator/eligibility", handlers.GetCreatorEligibility)
-		r.Get("/creator/{id}/eligibility", handlers.GetCreatorEligibility)
+		r.With(middleware.RequireAuth).Get("/creator/{id}/eligibility", handlers.GetCreatorEligibility)
 
 		// KYC Verification (Protected)
 		r.With(middleware.RequireAuth).Post("/kyc", handlers.SubmitKYC)

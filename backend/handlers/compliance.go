@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,13 +17,44 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// purgeUserRecords permanently removes a user's account and associated data.
+// cleanupVideoMedia removes master MP4, HLS directory, and local auto/uploaded thumbnail for a video.
+func cleanupVideoMedia(videoID, thumbURL string) {
+	if videoID != "" && !strings.Contains(videoID, "..") && !strings.ContainsAny(videoID, `/\`) {
+		_ = os.Remove(filepath.Join("data", "masters", videoID+".mp4"))
+		_ = os.RemoveAll(filepath.Join("data", "hls", videoID))
+	}
+	if strings.HasPrefix(thumbURL, "/thumbnails/") {
+		base := filepath.Base(strings.TrimPrefix(thumbURL, "/thumbnails/"))
+		if base != "." && base != "/" {
+			_ = os.Remove(filepath.Join("data", "thumbnails", base))
+		}
+	}
+}
+
+// purgeUserRecords permanently removes a user's account, media files, and associated data.
 func purgeUserRecords(ctx context.Context, userID string) error {
+	// Gather disk files before deleting rows (close rows before follow-up SQLite execs).
+	type mediaRef struct{ id, thumb string }
+	var media []mediaRef
+	if vRows, err := database.DB.QueryContext(ctx, "SELECT id, COALESCE(thumbnail_url, '') FROM videos WHERE user_id = ?", userID); err == nil {
+		for vRows.Next() {
+			var m mediaRef
+			if vRows.Scan(&m.id, &m.thumb) == nil {
+				media = append(media, m)
+			}
+		}
+		vRows.Close()
+	}
+	var logoURL string
+	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(channel_logo, '') FROM users WHERE id = ?", userID).Scan(&logoURL)
+
 	// Clean up non-FK auxiliary tables first
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM push_device_tokens WHERE user_id = ?", userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM push_subscriptions WHERE user_id = ? OR channel_id = ?", userID, userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM blocked_users WHERE user_id = ? OR blocked_user_id = ?", userID, userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM content_reports WHERE reporter_user_id = ?", userID)
+	_, _ = database.DB.ExecContext(ctx, "DELETE FROM subscriptions WHERE subscriber_id = ? OR creator_id = ?", userID, userID)
+	_, _ = database.DB.ExecContext(ctx, "DELETE FROM video_likes WHERE user_id = ?", userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM video_comments WHERE user_id = ?", userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM user_kyc WHERE user_id = ?", userID)
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM wallet_transactions WHERE user_id = ?", userID)
@@ -30,6 +63,17 @@ func purgeUserRecords(ctx context.Context, userID string) error {
 	_, _ = database.DB.ExecContext(ctx, "DELETE FROM videos WHERE user_id = ?", userID)
 
 	_, err := database.DB.ExecContext(ctx, "DELETE FROM users WHERE id = ?", userID)
+	if err == nil {
+		for _, m := range media {
+			cleanupVideoMedia(m.id, m.thumb)
+		}
+		if strings.HasPrefix(logoURL, "/logos/") {
+			base := filepath.Base(strings.TrimPrefix(logoURL, "/logos/"))
+			if base != "." && base != "/" {
+				_ = os.Remove(filepath.Join("data", "logos", base))
+			}
+		}
+	}
 	return err
 }
 
@@ -113,21 +157,16 @@ func PublicDeleteAccount(w http.ResponseWriter, r *http.Request) {
 
 	verified := false
 	if strings.TrimSpace(req.OTP) != "" {
-		otp := strings.TrimSpace(req.OTP)
-		otpMutex.Lock()
-		record, exists := otpStore[email]
-		if exists && !time.Now().After(record.ExpiresAt) && record.Code == otp {
+		if verifyOTPCode(otpStore, &otpMutex, email, "delete_account", strings.TrimSpace(req.OTP)) {
 			verified = true
-			delete(otpStore, email)
 		}
-		otpMutex.Unlock()
 		if !verified {
-			http.Error(w, `{"error":"invalid or expired verification code"}`, http.StatusUnauthorized)
+			jsonError(w, http.StatusUnauthorized, "invalid or expired verification code")
 			return
 		}
 	} else if req.Password != "" {
 		if storedHash == "" || bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(req.Password)) != nil {
-			http.Error(w, `{"error":"incorrect password; if you signed up with Google, use Email Verification Code instead"}`, http.StatusUnauthorized)
+			jsonError(w, http.StatusUnauthorized, "incorrect password")
 			return
 		}
 		verified = true

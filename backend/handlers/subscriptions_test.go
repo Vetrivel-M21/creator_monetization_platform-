@@ -31,7 +31,10 @@ func TestSubscriptionsAndCommentsAuthFlow(t *testing.T) {
 			name TEXT NOT NULL,
 			channel_name TEXT,
 			channel_logo TEXT,
-			tier TEXT DEFAULT 'silver'
+			role TEXT DEFAULT 'user',
+			tier TEXT DEFAULT 'silver',
+			is_active INTEGER DEFAULT 1,
+			account_status TEXT DEFAULT 'active'
 		);
 		CREATE TABLE videos (
 			id TEXT PRIMARY KEY,
@@ -71,6 +74,13 @@ func TestSubscriptionsAndCommentsAuthFlow(t *testing.T) {
 			creator_id TEXT NOT NULL,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE (subscriber_id, creator_id)
+		);
+		CREATE TABLE video_likes (
+			id TEXT PRIMARY KEY,
+			video_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (video_id, user_id)
 		);
 		INSERT INTO users (id, name, channel_name, tier) VALUES
 			('u-viewer', 'Viewer One', 'Viewer Channel', 'silver'),

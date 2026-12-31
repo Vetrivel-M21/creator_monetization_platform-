@@ -44,7 +44,7 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
   const current = contentMap[action] || contentMap.like;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in">
       <div className="w-full max-w-sm sm:max-w-md bg-[#FFFFFF] rounded-3xl border border-[#DCE7F6] shadow-2xl p-6 sm:p-7 space-y-6 animate-scale-up relative">
         {/* Close Icon */}
         <button

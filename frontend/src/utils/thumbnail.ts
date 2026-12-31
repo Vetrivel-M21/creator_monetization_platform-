@@ -8,7 +8,7 @@ export function toAbsoluteMediaUrl(url: string | undefined | null): string {
     return isHttpsPage ? trimmed.replace(/^http:\/\//, 'https://') : trimmed;
   }
   const base =
-    typeof window !== 'undefined' && window.location.hostname === 'localhost'
+    typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
       : API_HOST;
   return base + (trimmed.startsWith('/') ? trimmed : '/' + trimmed);

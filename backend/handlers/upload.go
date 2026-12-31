@@ -36,13 +36,22 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Verify creator account is active before reading/storing up to 1 GB on disk.
+	var creatorName string
+	var creatorTier models.CreatorTier
+	var isActive bool
+	err := database.DB.QueryRowContext(r.Context(), "SELECT name, tier, is_active FROM users WHERE id = ?", claims.UserID).Scan(&creatorName, &creatorTier, &isActive)
+	if err != nil || !isActive {
+		jsonError(w, http.StatusForbidden, "creator account is invalid or deactivated")
+		return
+	}
+
 	// Allow up to 1GB video upload without running out of RAM
 	r.Body = http.MaxBytesReader(w, r.Body, 1024<<20)
 
 	// Keep up to 32MB in RAM, overflow streams seamlessly to temporary disk files
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(fmt.Sprintf(`{"error":"failed to parse multipart upload: %v"}`, err)))
+		jsonError(w, http.StatusBadRequest, "failed to parse multipart upload")
 		return
 	}
 
@@ -94,9 +103,12 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	defer destFile.Close()
 
 	if _, err := io.Copy(destFile, file); err != nil {
-		http.Error(w, `{"error":"failed to write video file"}`, http.StatusInternalServerError)
+		destFile.Close()
+		_ = os.Remove(masterLocalPath)
+		jsonError(w, http.StatusInternalServerError, "failed to write video file")
 		return
 	}
+	_ = destFile.Close()
 
 	// Handle optional uploaded thumbnail (allow raster images only; reject SVG/HTML XSS vectors)
 	thumbnailURL := ""
@@ -122,7 +134,10 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if thumbnailURL == "" {
-		thumbnailURL = strings.TrimSpace(r.FormValue("thumbnail_url"))
+		rawThumb := strings.TrimSpace(r.FormValue("thumbnail_url"))
+		if strings.HasPrefix(rawThumb, "https://") || strings.HasPrefix(rawThumb, "http://") || strings.HasPrefix(rawThumb, "/thumbnails/") {
+			thumbnailURL = rawThumb
+		}
 	}
 	// If creator did not supply a custom thumbnail, extract the video's frame via FFmpeg.
 	if thumbnailURL == "" {
@@ -144,22 +159,8 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[UploadVideo] ffprobe unavailable (%v); falling back to 2.0 min for %s", pErr, videoID)
 		durationMinutes = 2.0
 	} else {
-		_ = os.Remove(masterLocalPath)
-		if strings.HasPrefix(thumbnailURL, "/thumbnails/") {
-			_ = os.Remove(filepath.Join("data", strings.TrimPrefix(thumbnailURL, "/")))
-		}
+		cleanupVideoMedia(videoID, thumbnailURL)
 		jsonError(w, http.StatusBadRequest, "could not read video duration metadata; please upload a valid MP4, WebM, or MOV video")
-		return
-	}
-
-	// Lookup creator information
-	var creatorName string
-	var creatorTier models.CreatorTier
-	var isActive bool
-	err = database.DB.QueryRowContext(r.Context(), "SELECT name, tier, is_active FROM users WHERE id = ?", claims.UserID).Scan(&creatorName, &creatorTier, &isActive)
-	if err != nil || !isActive {
-		_ = os.Remove(masterLocalPath)
-		http.Error(w, `{"error":"creator account is invalid or deactivated"}`, http.StatusForbidden)
 		return
 	}
 
@@ -223,7 +224,8 @@ func UploadVideo(w http.ResponseWriter, r *http.Request) {
 		v.CommentsCount, v.TotalWatchMins, v.TotalEarned, v.CreatedAt, v.UpdatedAt,
 	)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to create video record: %v"}`, err), http.StatusInternalServerError)
+		cleanupVideoMedia(videoID, thumbnailURL)
+		jsonError(w, http.StatusInternalServerError, "failed to create video record")
 		return
 	}
 

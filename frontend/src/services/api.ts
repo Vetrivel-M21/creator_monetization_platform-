@@ -28,6 +28,9 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
 
   const res = await fetch(url, { ...options, headers });
   if (!res.ok) {
+    if (res.status === 401 && headers['Authorization']) {
+      window.dispatchEvent(new CustomEvent('aura:unauthorized'));
+    }
     let errMessage = `Request failed: ${res.status}`;
     try {
       const errData = await res.json();

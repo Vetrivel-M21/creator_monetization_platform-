@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"creator-monetization-backend/database"
 	"creator-monetization-backend/logger"
 	"creator-monetization-backend/models"
 
@@ -123,18 +124,47 @@ func OptionalAuth(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAuth strictly validates the JWT Bearer token for all protected endpoints.
+// RequireAuth strictly validates the JWT Bearer token and checks live account status/role
+// against the database so deleted, suspended, rejected, or demoted users lose access immediately.
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if claims := extractClaimsFromRequest(r); claims != nil {
-			ctx := context.WithValue(r.Context(), UserContextKey, claims)
-			next.ServeHTTP(w, r.WithContext(ctx))
+		claims := extractClaimsFromRequest(r)
+		if claims == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"Authorization token missing or invalid. Please sign in."}`))
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":"Authorization token missing or invalid. Please sign in."}`))
+		if database.DB != nil {
+			var isActive int
+			var accountStatus, roleStr string
+			err := database.DB.QueryRowContext(r.Context(),
+				"SELECT COALESCE(is_active, 0), COALESCE(account_status, 'active'), COALESCE(role, 'user') FROM users WHERE id = ?",
+				claims.UserID,
+			).Scan(&isActive, &accountStatus, &roleStr)
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"Account no longer exists. Please sign in again."}`))
+				return
+			}
+			if isActive != 1 || accountStatus == "suspended" || accountStatus == "rejected" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":"Account is suspended, rejected, or deactivated."}`))
+				return
+			}
+			claims.Role = models.UserRole(roleStr)
+		} else if strings.EqualFold(os.Getenv("APP_ENV"), "production") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"authentication service temporarily unavailable"}`))
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), UserContextKey, claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

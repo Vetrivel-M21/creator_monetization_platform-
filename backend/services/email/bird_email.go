@@ -117,7 +117,7 @@ func SendVerificationOTP(recipientEmail, otpCode string) error {
                   %s
                 </div>
                 <div style="font-size: 11px; color: #00E599; margin-top: 8px; font-weight: 600;">
-                  Expires in 10 minutes
+                  Expires in 15 minutes
                 </div>
               </div>
 

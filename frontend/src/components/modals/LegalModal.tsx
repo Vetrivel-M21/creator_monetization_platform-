@@ -106,7 +106,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                 </p>
                 <ul className="list-disc pl-5 space-y-1 text-[#475569]">
                   <li>Duration bucket quotas (e.g. 30m, 20m, 10m, 5m, 2m) track qualified videos meeting length and quality criteria.</li>
-                  <li>Milestone rewards (Silver ₹2,500, Gold ₹10,000, Diamond ₹25,000) are disbursed upon completion of designated video targets and admin audit verification.</li>
+                  <li>Milestone rewards (Silver ₹2,500 at 50 videos, Gold ₹5,000 at 125 videos, Diamond ₹10,000 at 250 videos) are disbursed upon completion of designated bucket targets and verified Bank KYC.</li>
                   <li>Views generated through bots, click farms, or artificial manipulation will be purged and can disqualify the creator.</li>
                 </ul>
               </section>

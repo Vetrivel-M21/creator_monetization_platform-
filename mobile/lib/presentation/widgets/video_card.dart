@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/video_model.dart';
+import '../../data/services/api_service.dart';
 import '../../data/services/invite_share_service.dart';
 import '../../data/services/library_service.dart';
 import 'comments_sheet.dart';
+import 'user_avatar.dart';
 
 class VideoCard extends StatefulWidget {
   final VideoModel video;
@@ -87,6 +89,7 @@ class _VideoCardState extends State<VideoCard> {
                 title: const Text('Share Video', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 onTap: () {
                   Navigator.pop(ctx);
+                  ApiService().shareVideo(widget.video.id);
                   InviteShareService.shareVideo(
                     videoId: widget.video.id,
                     title: widget.video.title,
@@ -224,30 +227,12 @@ class _VideoCardState extends State<VideoCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Creator Avatar
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.surfaceBorder, width: 1.5),
-                          color: AppColors.secondaryBadge,
-                        ),
-                        child: ClipOval(
-                          child: Image.network(
-                            video.creatorAvatar,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => Center(
-                              child: Text(
-                                video.creatorName.isNotEmpty ? video.creatorName[0].toUpperCase() : 'C',
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      UserAvatar(
+                        imageUrl: video.creatorAvatar,
+                        name: video.creatorName,
+                        radius: 19,
+                        borderColor: AppColors.surfaceBorder,
+                        borderWidth: 1.5,
                       ),
                       const SizedBox(width: 12),
 

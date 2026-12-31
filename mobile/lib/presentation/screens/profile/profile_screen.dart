@@ -882,8 +882,8 @@ class ProfileScreen extends StatelessWidget {
                       _buildListTile(
                         icon: Icons.open_in_new_rounded,
                         title: 'Online Privacy & Account Deletion Portal',
-                        subtitle: 'Open public Play Store compliance URLs',
-                        onTap: () => _openExternalUrl(context, ApiConstants.privacyPolicyUrl),
+                        subtitle: 'Open public Play Store deletion URL',
+                        onTap: () => _openExternalUrl(context, ApiConstants.accountDeletionUrl),
                       ),
                       const Divider(height: 1, indent: 56),
                       _buildListTile(
@@ -917,7 +917,7 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Aura Entertainment v1.0.0',
+                  'Aura Entertainment v1.0.7',
                   style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
               ],

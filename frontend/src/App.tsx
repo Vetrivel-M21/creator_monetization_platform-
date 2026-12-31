@@ -25,6 +25,7 @@ import { adminService } from './services/adminService';
 import { enableWebPush, disableWebPush } from './push/pushClient';
 import type {
   User,
+  UserKYC,
   Video,
   WalletBalance,
   QuotaProgress,
@@ -52,8 +53,16 @@ function resolveVideoIdFromLocation(): string | null {
     }
   }
   const params = new URLSearchParams(window.location.search);
-  const v = params.get('v');
+  const v = params.get('v') || params.get('video');
   return v && v.trim() ? v.trim() : null;
+}
+
+function resolveTabFromLocation(): MainNavTab | null {
+  const tab = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
+  if (tab === 'admin' || tab === 'studio' || tab === 'discover' || tab === 'feed' || tab === 'subscriptions' || tab === 'library') {
+    return tab;
+  }
+  return null;
 }
 
 export function App() {
@@ -69,7 +78,12 @@ export function App() {
         setTheaterVideo(null);
       } else {
         videoService.getVideoById(vidId).then((found) => {
-          if (found) setTheaterVideo(found);
+          if (found) {
+            setTheaterVideo(found);
+          } else {
+            setTheaterVideo(null);
+            showToast('That video is unavailable or has been removed.');
+          }
         });
       }
     };
@@ -79,6 +93,8 @@ export function App() {
 
   // Navigation & View States
   const [activeTab, setActiveTabState] = useState<MainNavTab>(() => {
+    const urlTab = resolveTabFromLocation();
+    if (urlTab) return urlTab;
     const saved = sessionStorage.getItem('aura_active_tab') as MainNavTab | null;
     return saved || 'discover';
   });
@@ -98,6 +114,7 @@ export function App() {
   const [videos, setVideos] = useState<Video[]>([]);
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
   const [quota, setQuota] = useState<QuotaProgress | null>(null);
+  const [userKyc, setUserKyc] = useState<UserKYC | null>(null);
   const [likedVideosMap, setLikedVideosMap] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem('aura_liked_map') || '{}');
@@ -189,6 +206,8 @@ export function App() {
         const match = feedData.find((v) => v.id === deepLinkId) || (await videoService.getVideoById(deepLinkId));
         if (match) {
           setTheaterVideo(match);
+        } else {
+          showToast('That video is unavailable or has been removed.');
         }
       }
     } catch {
@@ -214,16 +233,24 @@ export function App() {
 
   useEffect(() => {
     loadVideos();
-
-    // Enable Web Push notifications on page mount
-    enableWebPush(
-      async (token, platform) => {
-        await adminService.registerDeviceToken(token, platform);
-      },
-      (payload) => {
-        showToast(`🔔 ${payload.title || 'Alert'}: ${payload.body || ''}`);
-      }
-    );
+    const onUnauthorized = () => {
+      if (!authService.getStoredToken()) return;
+      authService.logout();
+      sessionStorage.removeItem('aura_active_tab');
+      setUser(null);
+      setWallet(null);
+      setQuota(null);
+      setUserKyc(null);
+      setSubscribedCreatorsMap({});
+      setSubscribedCreatorsList([]);
+      setSubscribedVideos([]);
+      setLikedVideosMap({});
+      try { localStorage.removeItem('aura_liked_map'); } catch {}
+      showToast('Session expired. Please sign in again.');
+      setIsAuthOpen(true);
+    };
+    window.addEventListener('aura:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('aura:unauthorized', onUnauthorized);
   }, []);
 
   const loadSubscriptions = async () => {
@@ -254,11 +281,19 @@ export function App() {
       loadSubscriptions();
       authService.getProfile().then((freshProfile) => {
         if (freshProfile && freshProfile.id) {
-          setUser((prev) => ({ ...prev, ...freshProfile }));
+          setUser((prev) => {
+            const merged = { ...prev, ...freshProfile };
+            const tok = authService.getStoredToken();
+            if (tok) authService.setStoredAuth(tok, merged);
+            return merged;
+          });
         }
       }).catch(() => {});
+      walletService.fetchKYC().then((res) => {
+        setUserKyc(res?.kyc || null);
+      }).catch(() => setUserKyc(null));
 
-      // Register device for Web Push notifications
+      // Register device for Web Push notifications (authenticated only, single registration)
       enableWebPush(
         async (token, platform) => {
           await adminService.registerDeviceToken(token, platform);
@@ -268,6 +303,7 @@ export function App() {
         }
       );
     } else {
+      setUserKyc(null);
       setSubscribedCreatorsMap({});
       setSubscribedCreatorsList([]);
       setSubscribedVideos([]);
@@ -283,31 +319,36 @@ export function App() {
     setIsAuthOpen(false);
     showToast(`Welcome ${authedUser.channelName || authedUser.name}!`);
     loadWalletAndQuotas(authedUser.id);
-
-    // Enable push notifications
-    enableWebPush(
-      async (token, platform) => {
-        await adminService.registerDeviceToken(token, platform);
-      },
-      (payload) => {
-        showToast(`🔔 ${payload.title || 'Alert'}: ${payload.body || ''}`);
-      }
-    );
   };
 
-  const handleLogout = () => {
-    disableWebPush(async (token) => {
-      await adminService.unregisterDeviceToken(token);
-    });
+  const handleLogout = async () => {
+    // Unregister push token BEFORE clearing the JWT so DELETE /api/push/devices stays authenticated.
+    try {
+      await disableWebPush(async (token) => {
+        await adminService.unregisterDeviceToken(token);
+      });
+    } catch {}
     authService.logout();
     sessionStorage.removeItem('aura_active_tab');
+    try {
+      localStorage.removeItem('aura_liked_map');
+      localStorage.removeItem('aura_saved_map');
+      localStorage.removeItem('aura_history_ids');
+    } catch {}
     setUser(null);
     setWallet(null);
     setQuota(null);
+    setUserKyc(null);
+    setTheaterVideo(null);
+    setLikedVideosMap({});
+    setBookmarkedVideosMap({});
+    setWatchHistoryIds([]);
+    setCommentsMap({});
     setSubscribedCreatorsMap({});
     setSubscribedCreatorsList([]);
     setSubscribedVideos([]);
     setActiveTab('discover');
+    loadVideos();
     showToast('Logged out successfully');
   };
 
@@ -361,6 +402,13 @@ export function App() {
             : v
         )
       );
+      setSubscribedVideos((prev) =>
+        prev.map((v) =>
+          v.id === videoId
+            ? { ...v, is_liked: liked, likes: count, likes_count: count }
+            : v
+        )
+      );
       setTheaterVideo((prev) =>
         prev && prev.id === videoId
           ? { ...prev, is_liked: liked, likes: count, likes_count: count }
@@ -399,10 +447,14 @@ export function App() {
       ? `${window.location.origin}/video/${encodeURIComponent(vid.id)}`
       : window.location.origin;
 
-    if (vid) {
+    const recordShareCount = () => {
+      if (!vid) return;
       videoService.shareVideo(vid.id).then((res) => {
         if (typeof res?.shares_count === 'number') {
           setVideos((prev) =>
+            prev.map((v) => (v.id === vid.id ? { ...v, shares_count: res.shares_count } : v))
+          );
+          setSubscribedVideos((prev) =>
             prev.map((v) => (v.id === vid.id ? { ...v, shares_count: res.shares_count } : v))
           );
           setTheaterVideo((prev) =>
@@ -410,7 +462,7 @@ export function App() {
           );
         }
       }).catch(() => {});
-    }
+    };
 
     if (navigator.share && vid) {
       try {
@@ -419,6 +471,7 @@ export function App() {
           text: `Watch "${vid.title}" on Aura Entertainment`,
           url: shareUrl,
         });
+        recordShareCount();
         return;
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
@@ -426,7 +479,19 @@ export function App() {
     }
 
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = shareUrl;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      recordShareCount();
       showToast('Video link copied to clipboard!');
     } catch {
       showToast(`Share link: ${shareUrl}`);
@@ -627,7 +692,7 @@ export function App() {
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
               user={user}
-              kyc={null}
+              kyc={userKyc}
               onOpenUpload={() => (user ? setIsUploadOpen(true) : setIsAuthOpen(true))}
               onOpenAuth={() => setIsAuthOpen(true)}
               onLogout={handleLogout}
@@ -688,30 +753,32 @@ export function App() {
               )}
 
               {activeTab === 'studio' && (
-                <StudioView
-                  user={
-                    user || {
-                      id: 'usr-guest',
-                      name: 'Creator Partner',
-                      handle: 'creator',
-                      email: 'creator@aura.com',
-                      role: 'creator',
-                      tier: 'Silver',
-                      balance: 250,
-                      subscribersCount: 142,
-                    }
-                  }
-                  videos={videos}
-                  wallet={wallet}
-                  quota={quota}
-                  activeSubTab={studioSubTab}
-                  onSubTabChange={(tab) => setStudioSubTab(tab)}
-                  onOpenUpload={() => setIsUploadOpen(true)}
-                  onOpenKYC={() => setIsKYCOpen(true)}
-                  onOpenWithdraw={() => setIsWithdrawOpen(true)}
-                  onSelectVideo={(video) => setTheaterVideo(video)}
-                  onUserUpdate={(updated) => setUser(updated)}
-                />
+                user ? (
+                  <StudioView
+                    user={user}
+                    videos={videos}
+                    wallet={wallet}
+                    quota={quota}
+                    activeSubTab={studioSubTab}
+                    onSubTabChange={(tab) => setStudioSubTab(tab)}
+                    onOpenUpload={() => setIsUploadOpen(true)}
+                    onOpenKYC={() => setIsKYCOpen(true)}
+                    onOpenWithdraw={() => setIsWithdrawOpen(true)}
+                    onSelectVideo={(video) => setTheaterVideo(video)}
+                    onUserUpdate={(updated) => setUser(updated)}
+                  />
+                ) : (
+                  <div className="max-w-md mx-auto my-20 p-8 rounded-3xl bg-white border border-[#DCE7F6] text-center space-y-4 shadow-sm">
+                    <h2 className="text-lg font-bold text-[#0F172A]">Sign in to access Creator Studio</h2>
+                    <p className="text-xs text-[#64748B]">Manage your videos, channel settings, KYC, and earnings milestones.</p>
+                    <button
+                      onClick={() => setIsAuthOpen(true)}
+                      className="btn-pill-primary px-6 py-2.5 text-xs font-semibold cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                )
               )}
             </main>
           </div>

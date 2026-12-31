@@ -59,7 +59,7 @@ class ApiConstants {
   // Reasonable timeouts
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration requestTimeout = Duration(seconds: 15);
-  static const Duration uploadTimeout = Duration(minutes: 5);
+  static const Duration uploadTimeout = Duration(minutes: 30);
 
   // Public Play Store Compliance & Legal URLs
   static String get privacyPolicyUrl => '$serverRoot/privacy-policy';

@@ -36,9 +36,15 @@ func slugify(s string) string {
 	return strings.Trim(s, "-")
 }
 
-// ListCategories returns all categories (publicly active ones, or all if query param all=true)
+// ListCategories returns all active categories publicly, or all including inactive for admins when all=true.
 func ListCategories(w http.ResponseWriter, r *http.Request) {
 	showAll := r.URL.Query().Get("all") == "true"
+	if showAll {
+		claims := middleware.GetUserFromContext(r)
+		if claims == nil || claims.Role != "admin" {
+			showAll = false
+		}
+	}
 
 	query := `
 		SELECT c.id, c.name, c.slug, COALESCE(c.description, ''), COALESCE(c.icon, 'Tag'), 

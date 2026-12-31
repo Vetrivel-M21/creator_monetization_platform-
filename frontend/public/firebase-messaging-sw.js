@@ -20,13 +20,13 @@ try {
     console.log("[SW] Background push notification received:", payload);
     const n = payload.notification || {};
     const d = payload.data || {};
-    const title = n.title || "ARMSS Creator Platform";
+    const title = n.title || "Aura Entertainment";
     const options = {
       body: n.body || "",
-      icon: "/vite.svg",
+      icon: "/assets/aura_mobile_app_icon_dark_squircle.png",
       image: n.image || d.image_url,
       data: d,
-      badge: "/vite.svg"
+      badge: "/assets/aura_mobile_app_icon_dark_squircle.png"
     };
 
     self.registration.showNotification(title, options);

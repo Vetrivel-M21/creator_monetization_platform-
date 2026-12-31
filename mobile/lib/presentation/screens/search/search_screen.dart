@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/video_model.dart';
 import '../../../data/services/api_service.dart';
+import '../../../data/services/auth_service.dart';
 import '../../widgets/video_card.dart';
 import '../video_detail/video_detail_screen.dart';
 
@@ -75,6 +76,7 @@ class _SearchScreenState extends State<SearchScreen> {
       category: _selectedCategorySlug == 'all' ? 'All' : _selectedCategorySlug,
       videoType: _selectedFormat == 'all' ? null : _selectedFormat,
       search: query,
+      token: AuthService.instance.token,
     );
 
     if (mounted) {

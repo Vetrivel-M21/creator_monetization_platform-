@@ -59,6 +59,20 @@ class LibraryService extends ChangeNotifier {
     return _saved.any((v) => v.id == videoId);
   }
 
+  Future<void> clearAll() async {
+    _saved.clear();
+    _liked.clear();
+    _history.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in [_prefSavedKey, _prefLikedKey, _prefHistoryKey]) {
+        await prefs.remove(k);
+        await prefs.remove(k.replaceFirst('aura_', 'armss_'));
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
   Future<bool> toggleSave(VideoModel video) async {
     await init();
     final idx = _saved.indexWhere((v) => v.id == video.id);

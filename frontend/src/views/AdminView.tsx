@@ -52,6 +52,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [focusedCreatorId, setFocusedCreatorId] = useState<string | null>(null);
 
   // Platform Dynamic Settings
+  const [platformSettings, setPlatformSettings] = useState<any>(null);
   const [silverMilestoneReward, setSilverMilestoneReward] = useState(2500);
   const [goldMilestoneReward, setGoldMilestoneReward] = useState(5000);
   const [diamondMilestoneReward, setDiamondMilestoneReward] = useState(10000);
@@ -214,6 +215,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     try {
       const s = await adminService.fetchSettings();
       if (s) {
+        setPlatformSettings(s);
         if (s.milestone_silver) setSilverMilestoneReward(s.milestone_silver);
         if (s.milestone_gold) setGoldMilestoneReward(s.milestone_gold);
         if (s.milestone_diamond) setDiamondMilestoneReward(s.milestone_diamond);
@@ -332,19 +334,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
     e.preventDefault();
     try {
       await adminService.updateSettings({
-        payout_mode: 'fixed_per_video',
+        payout_mode: platformSettings?.payout_mode || 'fixed_per_video',
         fixed_rate_silver: fixedRateSilver,
         fixed_rate_gold: fixedRateGold,
         fixed_rate_diamond: fixedRateDiamond,
-        rate_30m: 80,
-        rate_20m: 60,
-        rate_10m: 50,
-        rate_5m: 35,
-        rate_2m: 25,
+        rate_30m: platformSettings?.rate_30m ?? 80,
+        rate_20m: platformSettings?.rate_20m ?? 60,
+        rate_10m: platformSettings?.rate_10m ?? 50,
+        rate_5m: platformSettings?.rate_5m ?? 35,
+        rate_2m: platformSettings?.rate_2m ?? 25,
         milestone_silver: silverMilestoneReward,
         milestone_gold: goldMilestoneReward,
         milestone_diamond: diamondMilestoneReward,
-        ban_ai_videos: true,
+        ban_ai_videos: platformSettings?.ban_ai_videos ?? true,
       });
       setSettingsSaved(true);
       setTimeout(() => setSettingsSaved(false), 2500);

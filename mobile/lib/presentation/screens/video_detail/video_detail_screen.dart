@@ -126,14 +126,18 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> with WidgetsBindi
 
   Future<void> _fetchVideoAndBootstrap(String vid) async {
     final fetched = await _api.fetchVideoById(vid, token: AuthService.instance.token);
-    if (fetched != null && mounted) {
-      setState(() {
-        _currentVideo = fetched;
-      });
+    if (!mounted) return;
+    if (fetched == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This video is unavailable or has been removed.')),
+      );
+      Navigator.of(context).maybePop();
+      return;
     }
-    if (mounted) {
-      _bootstrapVideo();
-    }
+    setState(() {
+      _currentVideo = fetched;
+    });
+    _bootstrapVideo();
   }
 
   void _toggleFullscreen() {

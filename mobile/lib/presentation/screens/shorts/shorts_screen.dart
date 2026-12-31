@@ -120,6 +120,20 @@ class _ShortsScreenState extends State<ShortsScreen> with TickerProviderStateMix
   }
 
   Future<void> _loadShorts() async {
+    // Dispose any prior controllers so blocking a creator or reloading never leaks or replays old videos.
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    _controllers.clear();
+    _loadingIndices.clear();
+    _failedIndices.clear();
+    _processingIndices.clear();
+    _ticketRetriedIndices.clear();
+    _currentIndex = 0;
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(0);
+    }
+
     setState(() => _isLoading = true);
     final auth = AuthService.instance;
     final shorts = await _api.fetchShorts(token: auth.token);

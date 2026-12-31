@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"creator-monetization-backend/database"
+
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
 	"google.golang.org/api/option"
@@ -25,7 +27,11 @@ type Service struct {
 // New initializes the FCM push service. Failure-isolated: any initialization problem
 // disables push notifications safely and logs the error without stopping the server.
 func New(ctx context.Context, db *sql.DB, repo Repository, enabled bool, credsFile string) *Service {
-	s := &Service{db: db, repo: repo, enabled: true}
+	s := &Service{db: db, repo: repo, enabled: enabled}
+	if !enabled {
+		log.Println("[Push] Push notification service disabled via PUSH_ENABLED=false")
+		return s
+	}
 
 	if credsFile != "" {
 		if _, err := os.Stat(credsFile); err == nil {
@@ -148,11 +154,24 @@ func (s *Service) claim() *jobRow {
 	defer cancel()
 
 	tok := newToken()
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE push_jobs
-		SET status='processing', attempts=attempts+1, claim_token=?, locked_at=CURRENT_TIMESTAMP
-		WHERE status='pending' AND next_attempt_at <= CURRENT_TIMESTAMP
-		ORDER BY id ASC LIMIT 1`, tok)
+	var res sql.Result
+	var err error
+	if database.DriverName == "mysql" {
+		res, err = s.db.ExecContext(ctx, `
+			UPDATE push_jobs
+			SET status='processing', attempts=attempts+1, claim_token=?, locked_at=CURRENT_TIMESTAMP
+			WHERE status='pending' AND next_attempt_at <= CURRENT_TIMESTAMP
+			ORDER BY id ASC LIMIT 1`, tok)
+	} else {
+		res, err = s.db.ExecContext(ctx, `
+			UPDATE push_jobs
+			SET status='processing', attempts=attempts+1, claim_token=?, locked_at=CURRENT_TIMESTAMP
+			WHERE id = (
+				SELECT id FROM push_jobs
+				WHERE status='pending' AND next_attempt_at <= CURRENT_TIMESTAMP
+				ORDER BY id ASC LIMIT 1
+			)`, tok)
+	}
 	if err != nil {
 		log.Printf("[Push] Claim job update failed: %v", err)
 		return nil
@@ -192,10 +211,17 @@ func (s *Service) claim() *jobRow {
 
 func (s *Service) recoverStuck() {
 	// Re-queue jobs that got stuck in processing for over 10 minutes (e.g. server crash)
+	if database.DriverName == "mysql" {
+		s.exec(`
+			UPDATE push_jobs 
+			SET status='pending' 
+			WHERE status='processing' AND locked_at < CURRENT_TIMESTAMP - INTERVAL 10 MINUTE`)
+		return
+	}
 	s.exec(`
 		UPDATE push_jobs 
 		SET status='pending' 
-		WHERE status='processing' AND locked_at < CURRENT_TIMESTAMP - INTERVAL 10 MINUTE`)
+		WHERE status='processing' AND locked_at < datetime('now', '-10 minutes')`)
 }
 
 func (s *Service) exec(query string, args ...interface{}) {
@@ -255,8 +281,15 @@ func (s *Service) retryOrFail(j *jobRow, cause error) {
 	}
 
 	delaySec := (1 << uint(j.Attempts)) * 30 // 60s, 120s, 240s, 480s
+	if database.DriverName == "mysql" {
+		s.exec(`
+			UPDATE push_jobs 
+			SET status='pending', last_error=?, next_attempt_at=CURRENT_TIMESTAMP + INTERVAL ? SECOND, updated_at=CURRENT_TIMESTAMP 
+			WHERE id=?`, msg, delaySec, j.ID)
+		return
+	}
 	s.exec(`
 		UPDATE push_jobs 
-		SET status='pending', last_error=?, next_attempt_at=CURRENT_TIMESTAMP + INTERVAL ? SECOND, updated_at=CURRENT_TIMESTAMP 
+		SET status='pending', last_error=?, next_attempt_at=datetime('now', '+' || ? || ' seconds'), updated_at=CURRENT_TIMESTAMP 
 		WHERE id=?`, msg, delaySec, j.ID)
 }

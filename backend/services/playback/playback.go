@@ -144,18 +144,33 @@ func GetPublicAPIBaseURL(r *http.Request) string {
 // Playback Ticket Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 
-// applyCORS sets appropriate CORS headers matching the request origin if present,
-// preventing illegal combinations of Access-Control-Allow-Credentials: true with wildcard *.
+var allowedCORSOrigins map[string]bool
+
+// SetAllowedOrigins shares the strict CORS allowlist from main.go with playback endpoints.
+func SetAllowedOrigins(origins map[string]bool) {
+	allowedCORSOrigins = origins
+}
+
+// applyCORS enforces the configured CORS origin allowlist instead of reflecting arbitrary origins.
 func applyCORS(w http.ResponseWriter, r *http.Request) {
 	origin := ""
 	if r != nil {
-		origin = r.Header.Get("Origin")
+		origin = strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
 	}
 	if origin != "" {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-	} else {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		allowed := false
+		if len(allowedCORSOrigins) > 0 {
+			allowed = allowedCORSOrigins[origin]
+		} else {
+			allowed = origin == "https://entertainment.aurapictures.online" ||
+				origin == "http://localhost:5173" || origin == "http://localhost:2085" ||
+				origin == "http://127.0.0.1:5173" || origin == "http://127.0.0.1:2085"
+		}
+		if allowed {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Add("Vary", "Origin")
+		}
 	}
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, Origin, Accept")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD, PATCH")
@@ -242,37 +257,37 @@ func canAccessVideoByClaims(r *http.Request, videoID string) (string, bool, int,
 // canAccessVideo enforces approved-only public/guest playback. Pending, rejected,
 // or other non-approved videos require the video owner/admin JWT or a valid
 // video-bound playback token (minted exclusively by GetPlaybackTicket after auth check).
-func canAccessVideo(r *http.Request, videoID string) (bool, int, string) {
+func canAccessVideo(r *http.Request, videoID string) (bool, bool, int, string) {
 	if !isValidVideoID(videoID) {
-		return false, http.StatusBadRequest, "invalid video id"
+		return false, false, http.StatusBadRequest, "invalid video id"
 	}
 	if database.DB == nil {
 		if strings.EqualFold(os.Getenv("APP_ENV"), "production") {
-			return false, http.StatusServiceUnavailable, "database unavailable"
+			return false, false, http.StatusServiceUnavailable, "database unavailable"
 		}
-		return true, http.StatusOK, ""
+		return true, true, http.StatusOK, ""
 	}
 	var status, ownerID string
 	err := database.DB.QueryRowContext(r.Context(),
 		"SELECT COALESCE(status, ''), COALESCE(user_id, '') FROM videos WHERE id = ?", videoID,
 	).Scan(&status, &ownerID)
 	if err == sql.ErrNoRows {
-		return false, http.StatusNotFound, "video not found"
+		return false, false, http.StatusNotFound, "video not found"
 	}
 	if err != nil {
-		return false, http.StatusInternalServerError, "failed to verify video status"
+		return false, false, http.StatusInternalServerError, "failed to verify video status"
 	}
 	if status == "approved" {
-		return true, http.StatusOK, ""
+		return true, true, http.StatusOK, ""
 	}
 	claims := middleware.GetUserFromContext(r)
 	if claims != nil && (claims.Role == "admin" || claims.UserID == ownerID) {
-		return true, http.StatusOK, ""
+		return true, false, http.StatusOK, ""
 	}
 	if ValidatePlaybackToken(extractPlaybackToken(r), videoID) {
-		return true, http.StatusOK, ""
+		return true, false, http.StatusOK, ""
 	}
-	return false, http.StatusForbidden, "video is not publicly available"
+	return false, false, http.StatusForbidden, "video is not publicly available"
 }
 
 // ServeMasterPlaylist handles GET/HEAD /api/playback/{id}/master.m3u8
@@ -280,12 +295,14 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "id")
 	if !isValidVideoID(videoID) {
 		w.Header().Set("Content-Type", "application/json")
+		applyCORS(w, r)
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid video id"}`))
 		return
 	}
 
-	if ok, code, msg := canAccessVideo(r, videoID); !ok {
+	ok, _, code, msg := canAccessVideo(r, videoID)
+	if !ok {
 		w.Header().Set("Content-Type", "application/json")
 		applyCORS(w, r)
 		w.WriteHeader(code)
@@ -347,9 +364,12 @@ func ServeMasterPlaylist(w http.ResponseWriter, r *http.Request) {
 
 	// C) Neither HLS nor master MP4 exists on disk: query DB for transcode status
 	var transcodeStatus string
-	dbErr := database.DB.QueryRowContext(r.Context(),
-		"SELECT COALESCE(transcode_status, 'ready') FROM videos WHERE id = ?", videoID,
-	).Scan(&transcodeStatus)
+	var dbErr error = sql.ErrNoRows
+	if database.DB != nil {
+		dbErr = database.DB.QueryRowContext(r.Context(),
+			"SELECT COALESCE(transcode_status, 'ready') FROM videos WHERE id = ?", videoID,
+		).Scan(&transcodeStatus)
+	}
 
 	if dbErr == nil {
 		if transcodeStatus == "processing" || transcodeStatus == "pending" {
@@ -408,7 +428,8 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ok, code, msg := canAccessVideo(r, videoID); !ok {
+	ok, isApprovedPublic, code, msg := canAccessVideo(r, videoID)
+	if !ok {
 		w.Header().Set("Content-Type", "application/json")
 		applyCORS(w, r)
 		w.WriteHeader(code)
@@ -446,6 +467,9 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "video/mp4")
+		if !isApprovedPublic {
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		applyCORS(w, r)
 		http.ServeFile(w, r, masterPath)
 		return
@@ -455,6 +479,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 	targetPath := filepath.Join("data", "hls", videoID, resolvedFilename)
 	if _, err := os.Stat(targetPath); err != nil {
 		w.Header().Set("Content-Type", "application/json")
+		applyCORS(w, r)
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":"file not found"}`))
 		return
@@ -468,6 +493,7 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 		raw, err := os.ReadFile(targetPath)
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
+			applyCORS(w, r)
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"error":"failed to read media playlist"}`))
 			return
@@ -483,16 +509,20 @@ func ServeSegmentFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. Binary Segments & Init Files (.m4s, .mp4, .ts)
+	cacheHeader := "private, no-store"
+	if isApprovedPublic {
+		cacheHeader = "public, max-age=31536000, immutable"
+	}
 	switch ext {
 	case ".m4s":
 		w.Header().Set("Content-Type", "video/iso.segment")
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", cacheHeader)
 	case ".mp4":
 		w.Header().Set("Content-Type", "video/mp4")
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", cacheHeader)
 	case ".ts":
 		w.Header().Set("Content-Type", "video/mp2t")
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", cacheHeader)
 	default:
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}

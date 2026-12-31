@@ -43,8 +43,10 @@ func TestUploadVideoUsesProbedDurationAndIgnoresManualSpoof(t *testing.T) {
 		CREATE TABLE users (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
+			role TEXT DEFAULT 'user',
 			tier TEXT DEFAULT 'silver',
-			is_active INTEGER DEFAULT 1
+			is_active INTEGER DEFAULT 1,
+			account_status TEXT DEFAULT 'active'
 		);
 		CREATE TABLE categories (
 			id TEXT PRIMARY KEY,

@@ -86,13 +86,15 @@ func (s *TranscoderService) ExecuteJob(ctx context.Context, videoID string) erro
 	log.Printf("[Transcoder] ▶ Starting CMAF HLS transcoding for Video: %s", videoID)
 
 	// 2. Probe video metadata
+	probedOK := true
 	meta, err := ProbeVideo(ctx, masterPath)
 	if err != nil {
+		probedOK = false
 		log.Printf("[Transcoder] Probe warning: %v. Using fallback 1080p profile.", err)
 		meta = VideoMetadata{
 			Width:    1920,
 			Height:   1080,
-			Duration: 60.0,
+			Duration: 0,
 			FPS:      25.0,
 		}
 	}
@@ -142,7 +144,11 @@ func (s *TranscoderService) ExecuteJob(ctx context.Context, videoID string) erro
 			log.Printf("[Transcoder] FFmpeg executable not found. Operating in direct-stream mode.")
 			hlsURL := fmt.Sprintf("/api/playback/%s/master.m3u8", videoID)
 			s.createDirectFallbackPlaylist(outputDir, videoID)
-			s.updateVideoHLS(videoID, "ready", outputDir, hlsURL, meta.Duration)
+			dur := meta.Duration
+			if !probedOK {
+				dur = 0
+			}
+			s.updateVideoHLS(videoID, "ready", outputDir, hlsURL, dur)
 			return nil
 		}
 		return fmt.Errorf("FFmpeg transcode failed: %w | Stderr: %s", err, stderrMsg)
@@ -172,17 +178,22 @@ func (s *TranscoderService) updateVideoStatus(videoID, status, errMsg string, du
 
 func (s *TranscoderService) updateVideoHLS(videoID, status, hlsPath, hlsURL string, durationSec float64) error {
 	now := time.Now()
-	durationMins := durationSec / 60.0
-	if durationMins <= 0 {
-		durationMins = 2.0
+	if durationSec > 0 {
+		query := `
+			UPDATE videos 
+			SET transcode_status = ?, hls_path = ?, hls_url = ?, duration_minutes = ?, updated_at = ?
+			WHERE id = ?
+		`
+		_, err := database.DB.Exec(query, status, hlsPath, hlsURL, durationSec/60.0, now, videoID)
+		return err
 	}
-
+	// Preserve existing upload-probed duration_minutes when probe failed inside transcoder.
 	query := `
 		UPDATE videos 
-		SET transcode_status = ?, hls_path = ?, hls_url = ?, duration_minutes = ?, updated_at = ?
+		SET transcode_status = ?, hls_path = ?, hls_url = ?, updated_at = ?
 		WHERE id = ?
 	`
-	_, err := database.DB.Exec(query, status, hlsPath, hlsURL, durationMins, now, videoID)
+	_, err := database.DB.Exec(query, status, hlsPath, hlsURL, now, videoID)
 	return err
 }
 

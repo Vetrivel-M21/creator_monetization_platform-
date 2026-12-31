@@ -455,9 +455,9 @@ const ReelPlayerCard: React.FC<ReelPlayerCardProps> = ({
             <Music size={12} />
             <span className="truncate max-w-[160px]">Original Audio • {creatorName}</span>
           </div>
-          {/* Timestamp Indicator */}
+          {/* Timestamp Indicator (formatDuration expects minutes; HTML5 duration is seconds) */}
           <span className="text-[10px] text-zinc-300">
-            {formatDuration(currentTime / 60)} / {formatDuration((duration || video.duration_minutes || 0.5))}
+            {formatDuration(currentTime / 60)} / {formatDuration(duration > 0 ? duration / 60 : (video.duration_minutes || 0.5))}
           </span>
         </div>
       </div>
